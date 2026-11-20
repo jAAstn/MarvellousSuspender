@@ -449,16 +449,16 @@ export const gsTabSuspendManager = (function() {
     }
   }
 
-// isStillCurrent: an optional, cheap (synchronous, no await) cancellation check run
-// immediately before the actual tabsUpdate() call -- this function's own awaits (settings
-// read, session-state write) are themselves an unsuspend-all race window none of the
-// caller-side checks before calling this can cover, since they all run before it, not after
-// its internal awaits. Callers that don't pass one (e.g. the force-suspend-on-timeout path,
-// which intentionally suspends regardless) get the previous unconditional behaviour.
-async function executeTabSuspension(tab, suspendedUrl, isStillCurrent = () => true) {
-  // Remove any existing queued tab checks (this can happen if we try to suspend
-  // a tab immediately after it gains focus)
-  gsTabCheckManager.unqueueTabCheck(tab);
+  // isStillCurrent: an optional, cheap (synchronous, no await) cancellation check run
+  // immediately before the actual tabsUpdate() call -- this function's own awaits (settings
+  // read, session-state write) are themselves an unsuspend-all race window none of the
+  // caller-side checks before calling it can cover, since they all run before it, not after
+  // its internal awaits. Callers that don't pass one (e.g. the force-suspend-on-timeout path,
+  // which intentionally suspends regardless) get the previous unconditional behaviour.
+  async function executeTabSuspension(tab, suspendedUrl, isStillCurrent = () => true) {
+    // Remove any existing queued tab checks (this can happen if we try to suspend
+    // a tab immediately after it gains focus)
+    gsTabCheckManager.unqueueTabCheck(tab);
 
     // If we want tabs to be discarded instead of suspending them
     const discardInPlaceOfSuspend = await gsStorage.getOption(gsStorage.DISCARD_IN_PLACE_OF_SUSPEND);

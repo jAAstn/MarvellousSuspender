@@ -1,14 +1,14 @@
 # Katalog der persönlichen Änderungen
 
-> **Stand:** 28.10.2026 · Basis: `upstream/release/9.1.0` (Commit `7aeb8e45`), Manifest **9.1.0.1**
-> (`860bb1fe`) · Branch `testing-bevor-merging-zu-eigen-+-mast`
+> **Stand:** 09.11.2026 · Basis: `upstream/master` (Commit `e71b4ba9`, v9.1.0), Manifest **9.1.0.2**
+> · Branch `eigen-9.1.0-neu`
 > **Prinzip:** Alle Fork-Logik lebt in **einem** eigenen Modul `src/js/gsCustomSuspend.js`.
 > Upstream-Dateien enthalten nur minimale Hooks, jede Zeile ist mit `// [FORK]` (JS/CSS)
 > bzw. `<!-- [FORK] -->` (HTML) markiert.
 > `grep -rn "\[FORK\]" src` listet **alle** Berührungspunkte → Pflicht-Check nach jedem Upstream-Merge
 > (siehe [UPSTREAM_UPDATE.md](UPSTREAM_UPDATE.md)).
 
-## Übersicht der Hooks (40 Stellen außerhalb des Moduls, 42 Marker gesamt)
+## Übersicht der Hooks (37 Vorkommen außerhalb des Moduls, 39 Vorkommen gesamt)
 
 | Datei | Anzahl | Was |
 |---|---|---|
@@ -18,7 +18,6 @@
 | `src/js/suspended.js` | 3 | Import, `getPassthroughFaviconMeta()`, Aufruf in `initTab()` |
 | `src/js/options.js` | 3 | `elementPrefMap.customSuspendTimes`, Aufruf + Funktion `renderNeverSuspendGroupPicker()` |
 | `src/js/popup.js` | 3 | Import, `getSuspendTimeDetail()`, Aufruf in `setStatus()` |
-| `src/js/health.js` | 3 | Import, Flag `_ignoreDiscardedGrouped`, Prüfung in `scanTab()` |
 | `src/js/gsStorage.js` | 2 | Key `CUSTOM_SUSPEND_TIMES` + Default `''` |
 | `src/js/background.js` | 2 | Message-Case `addNeverSuspendGroup`, externer Message-Listener (detached-IIFE-Rewrite) |
 | `src/js/history.js` | 2 | Import, `knownExtensions[ZeroRAM]` |
@@ -96,8 +95,8 @@ never/special Tabs bleibt die Zeile leer.
 den Upstream-Text „Automatic tab suspension disabled“ – ohne `(custom)`-Hinweis. Akzeptiert (siehe Roadmap).
 
 **Dateien:** `popup.js` (`getSuspendTimeDetail(status)`), `popup.css` (`#statusDetail .statusTimeDetail`),
-`_locales/{en,de}` (`js_popup_suspend_time_minutes|hours|custom`). Text wird per `gsUtils.htmlEncode()`
-eingesetzt (kein XSS über i18n-Strings).
+`_locales/{en,de}` (`js_popup_suspend_time_minutes|hours|custom`). Der Detailtext wird per
+`textContent` in ein eigenes `<span class="statusTimeDetail">` geschrieben.
 
 ---
 
@@ -184,9 +183,8 @@ ist laut Upstream-CHANGELOG ab **Chrome 150** nativ gefixt.
 und überspringt dann den Chrome/Edge-Pfad (`tabGroupsDiscarded`). Der Brave-Pfad (`chrome://newtab/`)
 bleibt unberührt.
 
-**Upstream-Status:** #551 ist inzwischen gemergt (`b5fa5ee4`); Upstream gated
-`isBrokenGroupedDiscardedTab()` selbst auf Chrome < 150. Der Fork-Flag ist für diesen Fall damit
-redundant – siehe Roadmap („Tab-Health-Fork-Flag aufräumen“).
+**Aktueller Stand (09.11.2026):** Der Fork-Hook ist beim Neuaufbau auf 9.1.0 entfallen; Upstream #551
+deckt den Fall inzwischen selbst ab. Der Abschnitt bleibt als Historie.
 
 ---
 

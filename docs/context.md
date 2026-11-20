@@ -18,13 +18,11 @@ entfernen, sondern dessen tägliche Updates weiter mitzunehmen.
 | Upstream | `https://github.com/gioxx/MarvellousSuspender.git` (Remote `upstream`) |
 | Fork | `https://github.com/jAAstn/MarvellousSuspender.git` (Remote `origin`) |
 | `master` | 1:1 Spiegel von `upstream/master` |
-| `testing-bevor-merging-zu-eigen-+-mast` | **aktiver Arbeitsbranch**, Manifest **9.1.0.1** |
+| `eigen-9.1.0-neu` | **aktiver Arbeitsbranch**, Manifest **9.1.0.2** |
 | `eigen-+-mast` | älterer Arbeitsstand, nur noch als Referenz |
 
-Upstream-Basis der aktuellen Fork-Änderungen ist die **9.1.0-Release-Linie**
-(`upstream/release/9.1.0`, Commit `7aeb8e45` „chore(release): prepare 9.1.0“); darauf der
-Manifest-Bump `860bb1fe` auf 9.1.0.1. `upstream/master` steht dagegen noch auf Manifest 9.0.3
-(`3c8bc121`) – ein Merge von `master` bringt also nicht den neuesten Upstream-Stand.
+Upstream-Basis der aktuellen Fork-Änderungen ist `upstream/master` (Commit `e71b4ba9`, v9.1.0,
+Release-Tag `f12709e2`); der Arbeitsbranch `eigen-9.1.0-neu` ist darauf neu aufgebaut.
 
 ## Upstream-Konventionen, die wir übernehmen
 

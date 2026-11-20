@@ -1,6 +1,6 @@
 # Architektur – The Marvellous Suspender (Fork)
 
-> **Stand:** 28.10.2026 · Manifest **9.1.0.1** · Branch `testing-bevor-merging-zu-eigen-+-mast`
+> **Stand:** 09.11.2026 · Manifest **9.1.0.2** · Branch `eigen-9.1.0-neu`
 > Upstream-Basis: 9.1.0-Release-Linie (`upstream/release/9.1.0`), nicht `upstream/master`
 > (dort steht noch 9.0.3). Manifest V3, `minimum_chrome_version: 110`.
 > Keine Build-Pipeline für den Code selbst – `src/` ist direkt als „Load unpacked“ ladbar.
@@ -125,5 +125,5 @@ und damit der gemeldete Status bleiben unverändert.
   weil einige neuere Testzeilen noch nicht in der Baseline stehen).
 - `npm run check-locales` – vergleicht alle Locales mit `en`; Fork-Keys nur in `en`+`de` → 17 Locales mit „11 missing“ erwartet (Exit 1, informativ).
 - `npx grunt zip` – kopiert `src/` nach `build/`, ersetzt Debug-Flags/OAuth-Secret, packt
-  `build/zip/tms-9.1.0.1.zip`.
+  `build/zip/tms-9.1.0.2.zip`.
 - Crowdin (`crowdin.yml`) für Übersetzungen; `l10n_master`-Branch im Upstream.

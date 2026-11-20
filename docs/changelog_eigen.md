@@ -6,9 +6,8 @@
 > mitaufgeführt (Details: [PERSOENLICHE_AENDERUNGEN.md](PERSOENLICHE_AENDERUNGEN.md)).
 >
 > **Bezugspunkte:**
-> - Upstream-Basis: `upstream/release/9.1.0` (Commit `7aeb8e45`), Manifest 9.0.3 → 9.1.0 → **9.1.0.1**
->   (`860bb1fe`)
-> - Arbeitsbranch: `testing-bevor-merging-zu-eigen-+-mast` (Merge-Ziel `master`, siehe
+> - Upstream-Basis: `upstream/master` (Commit `e71b4ba9`, v9.1.0), Manifest **9.1.0.2**
+> - Arbeitsbranch: `eigen-9.1.0-neu` (Merge-Ziel `master`, siehe
 >   [UPSTREAM_UPDATE.md](UPSTREAM_UPDATE.md))
 > - Upstream-`CHANGELOG.md`: unsere Einträge stehen dort zusätzlich gespiegelt am **Dateiende** unter
 >   „Fork-Änderungen (jAAstn/MarvellousSuspender)“, nicht im Upstream-`[Unreleased]`.
@@ -19,6 +18,32 @@
 
 ---
 
+## [Fork] 2026-11-09 (12) — Neuaufbau auf Upstream 9.1.0
+
+### Geändert
+- **Sauberer Neuaufbau statt manuellem Merge:** `eigen-9.1.0-neu` wurde von `upstream/master`
+  (`e71b4ba9`, v9.1.0) angelegt und der persönliche Stand `7aeb8e45..eigen-+-mast` als
+  3-Wege-Patch angewendet. Die 9.1.0-Release- und Security-Commits sind damit vollständig
+  enthalten; der alte Branch bleibt als `backup/vor-neuaufbau-9.1.0.2` gesichert.
+- **Konflikte bewusst gelöst:** Upstream-Struktur gewinnt, Fork-Hooks bleiben erhalten.
+  Nicht übernommen wurden die nicht gemergte Missing-Tabs-Funktion (#455), der Tab-Health-Flag
+  (#551 ist upstream), die alten `style.css`-Hacks, `fr-FR` und die Security-Helfer, die 9.1.0
+  selbst mitbringt.
+- **BOM entfernt:** `src/_locales/en/messages.json` begann mit `EF BB BF`; das ist eine
+  plausible Ursache für den Chrome-Ladefehler des alten Stamms.
+- **Sichere Ausgabe:** Popup-Zeitdetail läuft über `textContent` und ein echtes
+  `statusTimeDetail`-Span; `cleanUrl()` in `suspended.js` ist wiederhergestellt;
+  `options.js` nutzt `replaceChildren()` statt `innerHTML = ''`.
+- **Doku und Tests:** Hook-Zahlen auf 37/39 korrigiert, Testzahlen auf 28 Dateien/496 Tests,
+  Lint-Baseline auf 857 Einträge neu erzeugt, E2E 39/39 in Chrome for Testing 157.
+
+### Bekannt / akzeptiert
+- `npm run check-locales` bleibt rot, weil die 11 Fork-Keys in 15 Locales auf den Crowdin-Sync
+  warten (dokumentiert, nicht blockierend).
+- `npm run lint` bleibt mit 128 Errors/756 Warnungen als Upstream-Backlog rot;
+  `npm run lint:ci` ist grün.
+
+---
 ## [Fork] 2026-10-28 (11) — URL-Anzeige, Session-Titel, Issue, Doku-Refresh
 
 ### Geändert

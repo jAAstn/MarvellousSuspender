@@ -137,7 +137,7 @@ import  { tgs }                   from './tgs.js';
       }
     }
 
-    selectEl.innerHTML = '';
+    selectEl.replaceChildren();
     const placeholder = document.createElement('option');
     placeholder.value = '';
     placeholder.textContent = gsUtils.getMessage(candidates.size

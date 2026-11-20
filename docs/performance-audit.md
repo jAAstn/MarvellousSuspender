@@ -1,6 +1,6 @@
 # Performance-Audit & Optimierungspotenzial
 
-> **Stand:** 28.10.2026 · Manifest 9.1.0.1 · Branch `testing-bevor-merging-zu-eigen-+-mast`
+> **Stand:** 09.11.2026 · Manifest 9.1.0.2 · Branch `eigen-9.1.0-neu`
 > Grundlage: Code-Analyse plus lokale Mikrobenchmarks der Cache-Pfade. **Kein** Browser-Profiling –
 > auf dem Dev-Rechner läuft kein automatisierter Chrome. Zahlen sind deshalb als Struktur-Aussagen
 > dokumentiert, nicht als Laufzeitversprechen.
@@ -9,7 +9,7 @@ Legende: **Wo umsetzen?** · 🅵 im Fork (konfliktarm) · 🅄 upstream als PR 
 
 ---
 
-## A. Settings-Zugriff ohne Cache — **erledigt (28.10.2026)**
+## A. Settings-Zugriff ohne Cache — **erledigt (09.11.2026)**
 
 **Befund (alt):** `gsStorage.getOption(key)` → `getSettings()` → `readSettings()` →
 `chrome.storage.local.get('gsSettings')`. Jeder Options-Zugriff war ein voller asynchroner

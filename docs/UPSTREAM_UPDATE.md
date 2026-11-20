@@ -14,9 +14,9 @@ git remote -v
 
 Branches:
 - `master` – Spiegel von `upstream/master` (keine eigenen Commits, nur fast-forward).
-  Achtung: `upstream/master` steht derzeit auf Manifest 9.0.3; die neuere 9.1.0-Linie liegt auf
-  `upstream/release/9.1.0`.
-- `testing-bevor-merging-zu-eigen-+-mast` – **aktiver Arbeitsbranch** (Manifest 9.1.0.1)
+  `upstream/master` steht auf v9.1.0 (`e71b4ba9`); der Release-Tag ist `f12709e2`.
+- `eigen-9.1.0-neu` – **aktiver Arbeitsbranch** (Manifest 9.1.0.2, neu auf `upstream/master`)
+- `backup/vor-neuaufbau-9.1.0.2` – Sicherung des alten, manuell gemergten Stands
 - `eigen-+-mast` – älterer Stand, nur noch Referenz
 
 ## Grundprinzip
@@ -41,7 +41,7 @@ git merge --ff-only upstream/master
 git push origin master        # optional
 
 # 3. In den Arbeitsbranch mergen
-git checkout testing-bevor-merging-zu-eigen-+-mast
+git checkout eigen-9.1.0-neu
 git merge master
 ```
 
@@ -70,7 +70,7 @@ git merge --continue
 ### Pflicht-Checks nach jedem Merge
 
 ```sh
-# a) Alle Hook-Stellen noch vorhanden? (Soll: 40 Treffer außerhalb gsCustomSuspend.js, Stand 10/2026)
+# a) Alle Hook-Stellen noch vorhanden? (Soll: 37 Vorkommen außerhalb gsCustomSuspend.js, Stand 11/2026)
 grep -rn "\[FORK\]" src --include=*.js --include=*.html --include=*.css | grep -v gsCustomSuspend.js | wc -l
 
 # b) Signaturen, die der Fork erweitert, noch kompatibel?
@@ -99,12 +99,11 @@ npm test
 | `generateSuspendedUrl()` das Hash-Format ändert | `buildFaviconHashParam()` muss weiterhin **vor** `uri=` landen |
 | `getHashVariable()` umschreibt | `getFaviconFromSuspendedUrl()` gegenprüfen (Smoke-Test unten) |
 | `suspended.js initTab()` das Favicon-Setup verschiebt | `getPassthroughFaviconMeta()` davor einhängen |
-| `popup.js setStatus()` umbaut | `statusDetail += await getSuspendTimeDetail(status)` direkt vor dem `innerHTML`-Write |
+| `popup.js setStatus()` umbaut | `getSuspendTimeDetail(status)` als Text in ein eigenes `statusTimeDetail`-Span schreiben, nicht als HTML |
 | `suspended.js setUrl()` umbaut | die Kürzung muss `gsUtils.cleanUrlForDisplay()` bleiben (Tests: `tests/gsUtils.cleanUrl.test.js`) |
 | `suspended.js setTitle()`/`setReason()` umbaut | die Ziele müssen über `gsUtils.setSuspendedPageTitle()`/`setSuspendedPageReason()` mit `textContent` laufen (Tests: `tests/gsUtils.suspendedTitle.test.js`, `tests/gsUtils.suspendedReason.test.js`) |
 | `historyItems.js createEl()` umbaut | `textContent` behalten; `htmlEncode` + `innerHTML` war der letzte Markup-Pfad der History-Seite |
 | `historyUtils.migrateTabs()` ändert | `convertForeignSuspendedUrl(url)` vor dem Host-Swap behalten |
-| `health.js scanTab()`/`scan()` umbaut | Flag `_ignoreDiscardedGrouped` muss vor der Tab-Schleife gesetzt und im Chrome/Edge-Zweig geprüft werden. Baut Upstream den Fix selbst ein → Hook entfernen |
 | `options.js renderNeverSuspendGroups()` umbaut | `renderNeverSuspendGroupPicker(groupKeys, openGroups)` am Ende aufrufen; Signatur ggf. anpassen |
 | `background.js` Message-Switch umbaut | Case `addNeverSuspendGroup` neben `removeNeverSuspendGroup` behalten |
 | neue Settings-Keys in `gsStorage` einführt | keine Aktion, unser Key hängt am Block-Ende |
@@ -122,11 +121,11 @@ Merge gilt: **513/514** müssen grün bleiben; die eine rote Numeric-0-Erwartung
 Wenn eine lineare Historie gewünscht ist:
 
 ```sh
-git checkout testing-bevor-merging-zu-eigen-+-mast
+git checkout eigen-9.1.0-neu
 git rebase master
 # Konflikte wie oben lösen, dann:
 git rebase --continue
-git push --force-with-lease origin testing-bevor-merging-zu-eigen-+-mast
+git push --force-with-lease origin eigen-9.1.0-neu
 ```
 
 Nachteil: Force-Push; Vorteil: Fork-Commits bleiben als saubere, kleine Commits oben auf.

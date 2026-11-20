@@ -123,11 +123,17 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
   function setCommand(command) {
     const hotkeyEl = document.getElementById('hotkeyWrapper');
     if (command) {
-      hotkeyEl.innerHTML = '<span class="hotkeyCommand">(' + command + ')</span>';
+      const commandEl = document.createElement('span');
+      commandEl.className = 'hotkeyCommand';
+      commandEl.textContent = '(' + command + ')';
+      hotkeyEl.replaceChildren(commandEl);
     }
     else {
-      const reloadString = gsUtils.getMessage( 'js_suspended_hotkey_to_reload', );
-      hotkeyEl.innerHTML = `<a id='setKeyboardShortcut' href='#'>${reloadString}</a>`;
+      const linkEl = document.createElement('a');
+      linkEl.id = 'setKeyboardShortcut';
+      linkEl.setAttribute('href', '#');
+      gsUtils.setLocalisedContent(linkEl, gsUtils.getMessage('js_suspended_hotkey_to_reload'));
+      hotkeyEl.replaceChildren(linkEl);
     }
   }
 
@@ -265,7 +271,7 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
   function setWatermark() {
     const div = document.getElementById('watermark');
     if (div) {
-      div.innerHTML = `${chrome.runtime.getManifest().name} v${chrome.runtime.getManifest().version}`;
+      div.textContent = `${chrome.runtime.getManifest().name} v${chrome.runtime.getManifest().version}`;
     }
   }
 

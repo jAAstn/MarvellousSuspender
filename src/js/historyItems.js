@@ -147,6 +147,7 @@ export const historyItems = (() => {
     // Text, not HTML: the label is a locale string or a tab/session value, and
     // htmlEncode() + innerHTML turned `&` into a character reference round-trip and
     // relied on the caller never passing markup.
+
     el.textContent = text || '';
     return el;
   }

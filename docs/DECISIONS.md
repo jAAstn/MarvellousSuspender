@@ -46,7 +46,7 @@ Browser-Checkliste. Keine Test-Dateien im Repo.
 **Update (19.09.2026):** Der „kein CI“-Teil ist obsolet — der Lint-Gate-Workflow
 (`.github/workflows/ci.yml`, Baseline-Mechanik, Katalog §12) sichert „keine neuen
 Lint-Verstöße“ auf jedem Push.
-**Update (28.10.2026):** Auch der „kein Test-Runner“-Teil ist überholt; ersetzt durch
+**Update (09.11.2026):** Auch der „kein Test-Runner“-Teil ist überholt; ersetzt durch
 **ADR-013** (Vitest-Suite). Dieser Eintrag bleibt zur Historie stehen.
 
 ## ADR-008 · Chromium-Fähigkeitsprobe statt User-Agent-Sniffing
@@ -66,7 +66,7 @@ davon, wann das UI-Rendering im jeweiligen Browser shipped.
 Browser-Updates (`onInstalled` feuert erneut). Kosten: ein IPC-Round-Trip pro Menü-Rebuild und ein
 unsichtbares Probe-Item für einen Tick.
 
-**Update (28.10.2026):** Die Probe ist **nicht mehr im Code**. Commit `f95d6b11` hat das
+**Update (09.11.2026):** Die Probe ist **nicht mehr im Code**. Commit `f95d6b11` hat das
 Tab-Strip-Menü mit einem leichteren Guard wiederhergestellt: Nur der erste `tab_*`-Eintrag wird
 in `try/catch` registriert; scheitert er, wird die Sektion übersprungen. Das deckt den einzigen
 realistischen Fehlerfall (fehlender `tab`-Context) ohne zusätzlichen IPC-Round-Trip. Der ADR

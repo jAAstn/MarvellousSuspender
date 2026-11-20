@@ -1,7 +1,8 @@
 # Testen (Fork)
 
-Stand 28.10.2026 · Manifest 9.1.0.1. Die Extension hat eine echte Unit-Suite (Vitest), dazu
-Lint-Gate, Build und eine manuelle Browser-Checkliste für alles, was nur im Browser sichtbar ist.
+Stand 09.11.2026 · Manifest 9.1.0.2. Die Extension hat eine echte Unit-Suite (Vitest), dazu
+Lint-Gate, Build, einen echten Chrome-for-Testing-E2E-Lauf und eine manuelle Browser-Checkliste
+für alles, was nur im Browser sichtbar ist.
 
 ## 1. Unit-Tests
 
@@ -22,9 +23,14 @@ npx vitest run tests/gsUtils.cleanUrl.test.js   # eine Datei
 E2E liegt getrennt und braucht einen anderen Lauf:
 
 ```sh
-npm run test:e2e         # vitest.e2e.config.mjs, tests/e2e/
+CHROME_BIN=<Chrome-for-Testing>/chrome TMS_E2E_ZIP=<zip> npm run test:e2e
 ```
 
+- Letzter Lauf: **39/39 grün** mit Chrome for Testing 157 gegen das gebaute Zip: Laden der
+  Extension, Service Worker, Suspendieren/Unsuspendieren, Popup und die Security-Fälle.
+- `tests/e2e/lib/browser.js` sucht Chrome for Testing; branded Chrome ignoriert `--load-extension`.
+  Auf Windows den Pfad zu `chrome.exe` setzen und `TMS_E2E_ZIP` verwenden, damit der Test nicht
+  selbst `npx` aufrufen muss.
 ## 2. Lint
 
 ```sh
@@ -33,11 +39,11 @@ npm run lint:ci          # Gate: nur Verstöße, die nicht in lint-baseline.json
 npm run lint:baseline    # Baseline neu schreiben – nur bewusst, nach Fix-Runde/Regeländerung
 ```
 
-- `lint-baseline.json` friert **1.061** Bestandsverstöße als `file:line:rule` ein.
-- Aktueller Stand: `npm run lint` → **129 Errors, 760 Warnungen** (889 Probleme), alles
-  vorbestehend. `npm run lint:ci` ist derzeit **rot**, weil einige neuere Testzeilen noch nicht
-  in der Baseline stehen (u. a. `tests/gsTabQueue.test.js`, `tests/setup/suspend-manager-harness.js`,
-  `tests/tgs.tabGroupKeyCache.test.js`). Das ist Baseline-Drift, kein neuer Produktionsfehler.
+- `lint-baseline.json` friert **857** Bestandsverstöße als `file:line:rule` ein (neu erzeugt am
+  09.11.2026).
+- Aktueller Stand: `npm run lint` → **128 Errors, 756 Warnungen** (884 Probleme), alles
+  vorbestehender Upstream-Backlog. `npm run lint:ci` ist **grün** (0 neue Verstöße).
+  Der rohe `lint`-Lauf bleibt rot, bis der Backlog abgebaut ist.
 - Für die eigene Änderung reicht der Einzelaufruf; „0 Fehler auf den neu hinzugefügten Zeilen“
   ist das Kriterium, nicht „`npm run lint` ist grün“ (das ist es im Branch nicht):
 
@@ -48,7 +54,7 @@ npx eslint src/js/gsUtils.js src/js/suspended.js tests/gsUtils.cleanUrl.test.js
 ## 3. Build
 
 ```sh
-npx grunt zip            # -> build/zip/tms-9.1.0.1.zip
+npx grunt zip            # -> build/zip/tms-9.1.0.2.zip
 ```
 
 Prüft gleichzeitig, dass die Grunt-Kopie alle Dateien findet und die String-Replaces laufen.
@@ -60,15 +66,15 @@ Braucht für den CRX-Teil `key.pem`; für `zip` genügt das Standard-Setup.
 npm run check-locales
 ```
 
-Erwartung: die 11 Fork-Keys fehlen in den 17 nicht gepflegten Locales (17 `locale(s) need attention`).
+Erwartung: die 11 Fork-Keys fehlen in den 15 nicht gepflegten Locales (15 `locale(s) need attention`).
 Alles andere wäre neu.
 Nur `src/_locales/en/messages.json` wird von Beiträgen gepflegt; `de` ist die zweite
 Handpflege-Sprache des Forks. Andere Locales kommen über Crowdin.
 
 ## 5. Manuelle Checkliste (Chrome, „Load unpacked“ auf `src/`)
 
-> Auf dem Dev-Rechner ist kein automatisierter Browser-Lauf verfügbar. Die Punkte unten sind
-> nach wie vor Pflicht für Änderungen an sichtbarer UI (AGENTS.md, Definition of Done).
+> Der automatisierte E2E-Lauf deckt Laden, Service Worker und die Basis-Interaktionen ab. Die
+> Punkte unten bleiben für sichtbare UI-Änderungen Pflicht (AGENTS.md, Definition of Done).
 
 ### Suspended-Seite / URL-Anzeige (neu, `setUrl`)
 

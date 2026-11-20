@@ -444,7 +444,7 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
         messageEl.innerHTML = '';
         if (key && val) {
           migrateIdEl.value   = key;
-          migrateNameEl.innerHTML = `${val.name}: ${val.count} tabs`;
+          migrateNameEl.textContent = `${val.name}: ${val.count} tabs`;
         }
       }
     }

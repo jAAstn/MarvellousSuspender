@@ -1,6 +1,6 @@
 # Issue: verbleibende `innerHTML`-Datenpfade
 
-> **Stand:** 28.10.2026 · Branch `testing-bevor-merging-zu-eigen-+-mast` · Manifest 9.1.0.1
+> **Stand:** 09.11.2026 · Branch `eigen-9.1.0-neu` · Manifest 9.1.0.2
 > **Regel:** `AGENTS.md` verbietet Seiten-, Tab-, Backup- und Locale-Daten in
 > `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`document.write`.
 > **Warum kein öffentliches GitHub-Issue:** `SECURITY.md` verlangt für Sicherheitsfunde den
@@ -51,15 +51,15 @@ nicht. Das ist die zweite Schutzschicht hinter der CSP.
 
 | Prio | Datei:Zeile | Datenquelle | Erreichbarkeit | Wirkung | Aufwand |
 |---|---|---|---|---|---|
-| ~~P1~~ | ~~`suspended.js` `setUrl`~~ | `uri` aus dem URL-Hash | **behoben** (28.10.2026): `textContent` + `gsUtils.cleanUrlForDisplay()` | – | – |
-| ~~P2~~ | ~~`historyItems.js` `createSessionTitle`~~ | Session-Name (Nutzer oder **importiertes Backup**) | History-Seite, kein Web-Zugriff | **behoben** (28.10.2026): Textknoten + echtes `<small>`; Test `tests/historyItems.sessionTitle.test.js` | – |
-| ~~P3~~ | ~~`suspended.js` `setTitle`~~ | `ttl` aus dem Hash | web-accessible Seite | **behoben** (28.10.2026): `gsUtils.setSuspendedPageTitle()`, `textContent`; `htmlEncode`-Block entfernt; Test `tests/gsUtils.suspendedTitle.test.js` | – |
-| ~~P3~~ | ~~`suspended.js` `setReason`~~ | Locale-String (Crowdin) | nur bei Suspend-Grund „low memory“ | **behoben** (28.10.2026): `gsUtils.setSuspendedPageReason()`, `textContent`; Test `tests/gsUtils.suspendedReason.test.js` | – | – |
+| ~~P1~~ | ~~`suspended.js` `setUrl`~~ | `uri` aus dem URL-Hash | **behoben** (09.11.2026): `textContent` + `gsUtils.cleanUrlForDisplay()` | – | – |
+| ~~P2~~ | ~~`historyItems.js` `createSessionTitle`~~ | Session-Name (Nutzer oder **importiertes Backup**) | History-Seite, kein Web-Zugriff | **behoben** (09.11.2026): Textknoten + echtes `<small>`; Test `tests/historyItems.sessionTitle.test.js` | – |
+| ~~P3~~ | ~~`suspended.js` `setTitle`~~ | `ttl` aus dem Hash | web-accessible Seite | **behoben** (09.11.2026): `gsUtils.setSuspendedPageTitle()`, `textContent`; `htmlEncode`-Block entfernt; Test `tests/gsUtils.suspendedTitle.test.js` | – |
+| ~~P3~~ | ~~`suspended.js` `setReason`~~ | Locale-String (Crowdin) | nur bei Suspend-Grund „low memory“ | **behoben** (09.11.2026): `gsUtils.setSuspendedPageReason()`, `textContent`; Test `tests/gsUtils.suspendedReason.test.js` | – | – |
 | P4 | `suspended.js:126/130` `setCommand` | Hotkey (`chrome.commands`) + Locale | Extension-eigene Daten | kein realistischer Angriff | trivial |
 | P4 | `suspended.js:276` `setWatermark` | Manifest-Name/Version | Extension-eigene Daten | keiner | trivial |
 | P4 | `suspended.js:78/399` Preview-/Toast-Template | statisches Template im HTML | keine Fremddaten | keiner | – |
 | P4 | `history.js:447` `migrateNameEl` | Name bekannter Fremd-Extensions | feste Liste | keiner | trivial |
-| ~~P4~~ | ~~`historyItems.js` `createEl`~~ | beliebiger Text, aber `htmlEncode` davor | diverse Aufrufer | **behoben** (28.10.2026): `textContent` statt `innerHTML = htmlEncode(text)`; der Session-Test lässt `innerHTML` werfen | – |
+| ~~P4~~ | ~~`historyItems.js` `createEl`~~ | beliebiger Text, aber `htmlEncode` davor | diverse Aufrufer | **behoben** (09.11.2026): `textContent` statt `innerHTML = htmlEncode(text)`; der Session-Test lässt `innerHTML` werfen | – |
 | P4 | `health.js` (mehrere), `popup.js:222` | Locale-Strings + Zähler | Extension-eigene Daten | keiner | – |
 | – | `debug.js:351` | Log-Einträge (enthalten URLs/Titel) | Debug-Seite | **bereits korrekt** `htmlEncode` | – |
 
