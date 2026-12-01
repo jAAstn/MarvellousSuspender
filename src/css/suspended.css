@@ -22,16 +22,6 @@ body.suspended-page:not(.img-preview-mode) {
     color: var(--muted-foreground);
     cursor: pointer;
 }
-#tmsUpdateAvailable {
-    display: none;
-}
-#tmsUpdateAvailable.update-available {
-    display: block;
-}
-.suspended-page:not(.img-preview-mode) #tmsUpdateAvailable {
-    margin-top: 200px;
-    width: 90%;
-}
 .suspended-page:not(.img-preview-mode) .watermark {
     display: block;
 }

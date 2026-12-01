@@ -1,4 +1,3 @@
-import  { gsChrome }              from './gsChrome.js';
 import  { gsFavicon }             from './gsFavicon.js';
 import  { gsIndexedDb }           from './gsIndexedDb.js';
 import  { gsMascot }              from './gsMascot.js';
@@ -137,13 +136,6 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
     }
   }
 
-  function setGoToUpdateHandler() {
-    document.getElementById('gotoUpdatePage').onclick = async (e) => {
-      e.stopPropagation();
-      await gsChrome.tabsCreate(chrome.runtime.getURL('update.html'));
-    };
-  }
-
   function setFaviconMeta(faviconMeta) {
     document.getElementById('gsTopBarImg').setAttribute('src', faviconMeta.normalisedDataUrl);
     document.getElementById('gsFavicon').setAttribute('href', faviconMeta.transparentDataUrl);
@@ -190,16 +182,6 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
     gsTopBarTitle.onmousedown = function(e) {
       e.stopPropagation();
     };
-  }
-
-  // This function has been disabled below, and replaced by showing 1 new tab when an update is available
-  async function setUpdateBanner() {
-    // Check if there are updates
-    const update = await gsStorage.getOption(gsStorage.UPDATE_AVAILABLE);
-    if (update) {
-      document.getElementById('tmsUpdateAvailable').classList.add('update-available');
-    }
-    setGoToUpdateHandler();
   }
 
   let _unloadHandlerRegistered = false;
@@ -280,7 +262,6 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
     document.getElementById('gsTopBarUrl').onclick = unsuspendTabHandler;
     document.getElementById('gsTopBar').onmousedown = unsuspendTabHandler;
     document.getElementById('suspendedMsg').onclick = unsuspendTabHandler;
-    document.getElementById('tmsUpdateAvailable').onclick = unsuspendTabHandler;
   }
 
   // [FORK] see gsCustomSuspend.js (Favicon-Durchreichung)
@@ -321,7 +302,6 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
       }
     }
 
-    // await setUpdateBanner();
     setWatermark();
 
     // Set faviconMeta

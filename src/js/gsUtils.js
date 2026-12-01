@@ -1715,9 +1715,11 @@ export const gsUtils = {
 
   debounce(func, wait) {
     let timeout;
-    return () => {
-      const context = this,
-        args = arguments;
+    // A normal function with a rest parameter: the arrow this replaced read `arguments`
+    // from debounce() itself, so it forwarded no arguments at all and bound `this` to the
+    // gsUtils module. options.js' textareas ignore both, which is why it went unnoticed.
+    return function(...args) {
+      const context = this;
       const later = function() {
         timeout = null;
         func.apply(context, args);

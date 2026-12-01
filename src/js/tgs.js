@@ -871,8 +871,13 @@ export const tgs = (function() {
     }, 1000);
   }
 
-  async function resetAutoSuspendTimerForTab(tab) {
-    await clearAutoSuspendTimerForTabId(tab.id);
+  // options.clearExistingTimer: false only from resetAutoSuspendTimerForAllTabs(), which has
+  // already swept every numeric alarm before it calls this. See that function for why the
+  // per-tab clear cannot stay there.
+  async function resetAutoSuspendTimerForTab(tab, { clearExistingTimer = true } = {}) {
+    if (clearExistingTimer) {
+      await clearAutoSuspendTimerForTabId(tab.id);
+    }
 
     // The two lookups and the two checks are independent of each other; awaiting them
     // one by one made every timer reset pay four sequential IPC round trips.
@@ -918,30 +923,45 @@ export const tgs = (function() {
     gsUtils.log( tab.id, 'tgs', 'resetAutoSuspendTimerForTab', timeToSuspend, new Date(when) );
   }
 
-  function resetAutoSuspendTimerForAllTabs() {
+  async function resetAutoSuspendTimerForAllTabs() {
     gsUtils.log(0, 'tgs', 'resetAutoSuspendTimerForAllTabs');
     // Per-tab suspension alarms are named by tab id (a numeric string, see
     // alarmListener's `parseInt(alarm.name)` in background.js) — clear only those,
     // not chrome.alarms.clearAll(), which would also wipe the unrelated named
     // auto-backup/retry/news-feed alarms that this function has nothing to do with.
-    chrome.alarms.getAll((alarms) => {
-      for (const alarm of alarms) {
-        if (/^\d+$/.test(alarm.name)) {
-          chrome.alarms.clear(alarm.name);
-        }
-      }
-    });
-    chrome.tabs.query({}, async (tabs) => {
-      // Bounded batches: each reset costs several storage reads and an alarm write, and
-      // a restored profile can have hundreds of tabs. Ten at a time keeps the settings
-      // reads and the alarm calls from queueing behind each other one tab at a time.
-      const normalTabs = tabs.filter((tab) => gsUtils.isNormalTab(tab));
-      for (let i = 0; i < normalTabs.length; i += 10) {
-        await Promise.allSettled(
-          normalTabs.slice(i, i + 10).map((tab) => resetAutoSuspendTimerForTab(tab)),
-        );
-      }
-    });
+    //
+    // The sweep must finish before any timer is re-armed. It used to run in an
+    // unsequenced callback beside chrome.tabs.query(), while resetAutoSuspendTimerForTab()
+    // cleared each tab's alarm again before creating it. The sweep's clear of a name could
+    // therefore land after that name had already been created again, removing the fresh
+    // timer so the tab never auto-suspended again that session. One ordered sweep now, and
+    // the per-tab path skips its clear because the sweep already removed those alarms.
+    try {
+      const alarms = await chrome.alarms.getAll();
+      await Promise.allSettled(
+        alarms
+          .filter((alarm) => /^\d+$/.test(alarm.name))
+          .map((alarm) => chrome.alarms.clear(alarm.name)),
+      );
+    }
+    catch (error) {
+      // An unreadable alarm list leaves nothing to clear; arming the timers is still the
+      // better outcome than skipping the whole reset.
+      gsUtils.warning(0, 'tgs', 'resetAutoSuspendTimerForAllTabs', 'chrome alarm sweep failed', error);
+    }
+
+    const tabs = await gsChrome.tabsQuery({});
+    // Bounded batches: each reset costs several storage reads and an alarm write, and
+    // a restored profile can have hundreds of tabs. Ten at a time keeps the settings
+    // reads and the alarm calls from queueing behind each other one tab at a time.
+    const normalTabs = tabs.filter((tab) => gsUtils.isNormalTab(tab));
+    for (let i = 0; i < normalTabs.length; i += 10) {
+      await Promise.allSettled(
+        normalTabs
+          .slice(i, i + 10)
+          .map((tab) => resetAutoSuspendTimerForTab(tab, { clearExistingTimer: false })),
+      );
+    }
   }
 
   async function clearAutoSuspendTimerForTabId(tabId) {
@@ -1122,10 +1142,14 @@ export const tgs = (function() {
 
     if (changeInfo.hasOwnProperty('status')) {
       if (changeInfo.status === 'complete') {
-        const tempWhitelistOnReload = await getTabStatePropForTabId( tab.id, STATE_TEMP_WHITELIST_ON_RELOAD );
-        const scrollPos             = await getTabStatePropForTabId( tab.id, STATE_SCROLL_POS) || null;
-        const historyUrlToRemove    = await getTabStatePropForTabId( tab.id, STATE_HISTORY_URL_TO_REMOVE );
-        const setAutodiscardable    = await getTabStatePropForTabId( tab.id, STATE_SET_AUTODISCARDABLE );
+        // One read of the cell, not one per property: this runs on every page load of
+        // every tab, and each getTabStatePropForTabId() was its own chrome.storage.session
+        // round trip. The state is still removed afterwards, as before.
+        const state                 = (await getTabStateForTabId(tab.id)) ?? {};
+        const tempWhitelistOnReload = state[STATE_TEMP_WHITELIST_ON_RELOAD];
+        const scrollPos             = state[STATE_SCROLL_POS] || null;
+        const historyUrlToRemove    = state[STATE_HISTORY_URL_TO_REMOVE];
+        const setAutodiscardable    = state[STATE_SET_AUTODISCARDABLE];
         await deleteTabStateForTabId(tab.id);
 
         if (historyUrlToRemove) {

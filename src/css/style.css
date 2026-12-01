@@ -1505,16 +1505,6 @@ div#log div {
   overflow: hidden;
 }
 
-/* ── Update notification ────────────────────────────────────────────────── */
-
-#tmsUpdateAvailable {
-  display: none;
-}
-
-#tmsUpdateAvailable .splash {
-  margin: 0 auto;
-}
-
 /* ── Tab groups ─────────────────────────────────────────────────────────── */
 
 span.group {

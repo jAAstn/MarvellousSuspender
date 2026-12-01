@@ -1,12 +1,14 @@
 # Performance-Audit & Optimierungspotenzial
 
 > **Stand:** 01.12.2026 · Manifest 9.1.0.2 · Branch `eigen-9.1.0-neu`
-> Grundlage: Code-Analyse plus lokale Mikrobenchmarks der Cache-Pfade. **Kein** Browser-Profiling –
-> auf dem Dev-Rechner läuft kein automatisierter Chrome. Zahlen sind deshalb als Struktur-Aussagen
-> dokumentiert, nicht als Laufzeitversprechen.
+> Grundlage: Code-Analyse plus lokale Mikrobenchmarks der Cache-Pfade, seit 01.12.2026 auch ein
+> kleiner Chromium-Messlauf für H1/I3 (**N**). **Kein** Profiling der ganzen Extension: die Zahlen
+> gelten für den genannten Arbeitsschritt, nicht als Laufzeitversprechen für jeden Rechner.
 >
 > **Nachtrag 01.12.2026:** zweiter vollständiger Durchgang über `src/js` und die Assets
 > (Abschnitte **H–M**). Baseline vor der Änderung: `npm test` 538/538 grün, 34 Dateien.
+> **Stand nach Welle 1 (01.12.2026):** `npm test` 550/550 grün, 38 Dateien; H2, H3, I2 und K3
+> umgesetzt, H1 und I3 in **N** gemessen.
 > Die Abschnitte H–K sind Befunde aus diesem Durchgang; J ergänzt D, L listet Feature-Ideen,
 > M hält fest, was bewusst unverändert bleibt.
 
@@ -142,6 +144,7 @@ alte Einträge einmalig neu. Kein neues Storage, keine Migration.
 
 **Wirkung:** Nach dem Fix **null** Bild-Decodes und -Encodes pro Cache-Treffer: die beiden
 Fingerprints entstehen einmal beim Aufbau des Eintrags und werden danach nur noch verglichen.
+**Messlauf (01.12.2026):** siehe **N**.
 
 **Risiko/Tests:** `tests/e2e/extension.e2e.js` prüft die Favicon-Validierung mit; Unit-Test für
 Feld, Versionsmismatch und den Fingerprint-Vergleich nötig.
@@ -160,6 +163,9 @@ ein `remove`, wo ein Read und ein `remove` reichen. Das passiert auf **jedem** S
 löschen.
 
 **Wirkung:** Vier Storage-Reads weniger pro Seitenaufruf, im häufigsten Pfad des ganzen SW.
+**Status:** umgesetzt am 01.12.2026 (`tgs.js`). `tests/tgs.unsuspendedTabState.test.js`
+reproduzierte vorher vier `getTabState`-Aufrufe und prüft jetzt genau einen; alle vier
+Eigenschaften werden weiterhin angewendet, inklusive des History-Löschens.
 
 ### H3. Alarm-Sweep in `resetAutoSuspendTimerForAllTabs()` ist nicht sequenziert – und kann frische Timer löschen
 
@@ -177,6 +183,13 @@ läuft `chrome.tabs.query()` und ruft pro Tab `resetAutoSuspendTimerForTab()` �
 
 **Vorschlag:** Funktion async machen, den Sweep (`Promise.all(alarms.map(a => clear(a.name)))`)
 abwarten, erst dann die Tabs abarbeiten und im Sammelpfad den per-Tab-Clear überspringen.
+
+**Status:** umgesetzt am 01.12.2026 (`tgs.js`). Der Sweep läuft über `Promise.allSettled` und
+muss fertig sein, bevor der erste Timer gesetzt wird; `resetAutoSuspendTimerForTab()` bekommt
+`{ clearExistingTimer: false }` aus dem Sammelpfad. `tests/tgs.resetAllTimers.test.js` lässt den
+Sweep-Clear zeitlich nach dem Create landen und prüft, dass am Ende für jeden Tab ein Alarm
+existiert; im alten Code fehlt er. Benannte Alarme bleiben unberührt, und jeder numerische Alarm
+wird genau einmal gelöscht.
 
 ### H4. Unveränderliche Werte werden pro Tab neu gelesen
 
@@ -305,20 +318,27 @@ entfernen (`setUnsuspendTabHandlers` null-sicher machen).
 das Bild ohnehin nie, weil der Container `display:none` ist – der Posten ist I/O und
 Speicher für die Ressource, kein Decode.)
 
-### I3. `style.css` (49 KB, ~304 Regeln) wird von jedem suspendierten Tab geladen
+**Status:** umgesetzt am 01.12.2026. Markup, `setUpdateBanner()`, `setGoToUpdateHandler()`,
+der `getElementById(...).onclick` und fünf CSS-Regeln (drei in `suspended.css`, zwei in
+`style.css`) sind entfernt; `tests/suspendedPage.updateBanner.test.js` hält sie draußen.
+
+### I3. `style.css` (49 KB, gemessen 278 Top-Level-Regeln) wird von jedem suspendierten Tab geladen
 
 **Ort:** `suspended.html:41`; `suspended.css` importiert zusätzlich `tokens.css` (7 KB), das
 zwei Variable Fonts deklariert. Geladen wird nur eine tatsächlich genutzte Familie (bis zu
 88 KB), nicht beide.
 
 **Befund:** Die Datei enthält Regeln für Options-, History-, Popup- und Debug-Seiten, die auf
-der Suspended-Seite nie greifen – Parse- und Speicherkosten pro Tab-Dokument.
+der Suspended-Seite nie greifen – Parse- und Speicherkosten pro Tab-Dokument. Die frühere
+Schätzung „~304“ zählte anders; die Messung in **N** findet 278 Top-Level-Regeln, von denen 9
+die Seite in einem von sieben modellierten Zuständen treffen.
 
 **Vorschlag:** Gemeinsame Basis (Tokens, Typo, Buttons) von seitenspezifischen Regeln trennen;
 `suspended.html` lädt nur Basis + `suspended.css`. Manuell schneiden, kein Build-Schritt
 („Load unpacked“ bleibt).
 
 **Risiko:** mittel (visuelle Regression), Aufwand mittel.
+**Messlauf (01.12.2026):** siehe **N**.
 
 ### I4. `img/legacy/` dupliziert 961 KiB
 
@@ -412,6 +432,9 @@ Die beiden anderen Bugs dieses Durchgangs stehen bei **H3** (Alarm-Sweep) und **
   Aufrufer `options.js:508` für Textareas). In einer Arrow zeigt `arguments` auf
   `debounce(func, wait)`, `this` auf das Modul; es funktioniert nur, weil der Handler seine
   Argumente ignoriert. Fix mit Rest-Parameter und explizitem `thisArg`, dazu ein Unit-Test.
+  **Status:** umgesetzt am 01.12.2026 (`gsUtils.js`); `tests/gsUtils.debounce.test.js` prüft
+  die zuletzt übergebenen Argumente, den `this` des Aufrufers und das Zusammenfassen einer
+  Rufserie.
 - **K4: `history.js:427` bricht bei einem Tab ohne URL ab** – `new URL(tab.url || '')` wirft
   (`TypeError`). Die Liste und die Handler für Import/Migrate sind zu diesem Zeitpunkt schon
   verdrahtet, die Seite bleibt also bedienbar; es bleiben eine unbehandelte Rejection und eine
@@ -459,39 +482,105 @@ Die beiden anderen Bugs dieses Durchgangs stehen bei **H3** (Alarm-Sweep) und **
 
 ---
 
+## N. Messlauf zu H1 und I3 (01.12.2026)
+
+Gemessen im Freebuff-Chromium (Chrome/130.0.6723.191, Electron 33.4.11, Windows, 16 Kerne),
+nicht mit dem DevTools-Profiler an der echten Extension. H1 lief über eine 1:1-Kopie von
+`createImageFingerprint()` in einer Seite; I3 parst die echten Dateien aus `src/css/` synchron
+über ein `<style>`-Element. Jede Zahl ist die Zeit für den genannten Arbeitsschritt, sofern
+nicht ausdrücklich als Hochrechnung markiert, und keine Zusage für einen anderen Rechner.
+
+| Messung | Ergebnis |
+|---|---|
+| H1: zwei Fingerprints pro Cache-Treffer, 32-px-Quellen | 2,48 ms im Mittel (p50 2,4; p95 2,8; n=200) |
+| H1: dasselbe, 64-px-Quellen | 2,50 ms (p50 2,4; p95 3,4; n=200) |
+| H1: dasselbe, 128-px-Quellen (Maximum aus `MAX_FAVICON_DIMENSION`) | 2,33 ms (p50 2,3; p95 2,7; n=100) |
+| H1: vorgeschlagener String-Vergleich statt Neu-Encode | 200 000 Vergleiche in 3,2–11,2 ms, also < 0,0001 ms pro Treffer |
+| I3: `style.css` | 49 127 B, 278 Top-Level-Regeln über `<style>` (277 über `CSSStyleSheet.replaceSync` im Coverage-Lauf; 292 Style-Regeln inkl. `@media`, 302 Regeln rekursiv), 0,90–1,01 ms Parse (zwei Läufe) |
+| I3: `suspended.css` / `tokens.css` / `critical.css` | 6 604 / 6 981 / 1 842 B, 46 / 7 / 4 Regeln, 0,14 / ~0 / ~0 ms |
+| I3: alle vier Stylesheets, wie die Seite sie lädt | 64 554 B, 335 Regeln (278 + 46 + 7 + 4), 1,26 ms Parse (p50 1,2; p95 1,9; n=40) |
+| I3: nur relevante `style.css`-Regeln | 9 von 292 Style-Regeln, 824 von 34 761 Regel-Bytes (2,4 %) |
+| I3: irrelevante `style.css`-Regeln | 283 Regeln, 33 937 B, 97,6 % der Regel-Bytes |
+| I3: getrimmte `style.css` (relevante Regeln plus Gruppierung/at-rules) | 1 160 B Regeltext (97,6 % weniger als die 49 127 B Datei), 18 Regeln, Parse unter der Messauflösung (< 0,05 ms) |
+| I3: 100 suspendierte Dokumente (Hochrechnung) | 6,46 MB CSS-Text, ~126 ms Parse |
+
+Die Coverage-Zahl stammt aus einem zweiten Lauf: `suspended.html` wurde in ein Detached DOM
+geparst, um die von `suspended.js` erzeugten Elemente (`#reasonMsg`, Preview, Toast) ergänzt und
+in sieben Body-Zuständen geprüft (`visible`, `dark`, `img-preview-mode`, `waking`,
+`preview-scrollable` und Kombinationen). Dynamische Pseudoklassen wie `:hover` und
+Pseudo-Elemente wurden vor dem Match entfernt, damit ihre Regeln als relevant zählen. Das ist
+eine **obere Schranke für den relevanten Anteil**: Elemente, die erst später entstehen, und
+Zustände, die das Skript nicht modelliert, zählen als nötig, nicht als entfernbar.
+
+**Reproduktion:** Der Mess-Harness war temporär und liegt nicht im Repo. H1 lässt sich mit einer
+leeren Seite nachbauen, auf der `createImageFingerprint()` aus `gsFavicon.js` 1:1 kopiert und
+zwei erzeugte 128×128-PNGs je einmal pro Iteration verarbeitet werden. Für I3 `src/css/*.css`
+und `src/suspended.html` über einen statischen Server laden, das HTML per `DOMParser` parsen,
+die Parse-Zeit über `<style>`-Elemente messen und die Regeln rekursiv sammeln; jeden Selektor
+gegen das DOM in den genannten sieben Body-Zuständen prüfen.
+
+**Einordnung:** H1 kostet heute rund 2,3–2,5 ms pro Cache-Treffer, praktisch unabhängig von
+der Quellgröße zwischen 32 und 128 px – der Löwenanteil ist der PNG-Encode, nicht der Decode.
+Der vorgeschlagene Fingerprint im Datensatz ersetzt das durch einen String-Vergleich, der um
+fünf Größenordnungen billiger ist. I3 kostet heute rund 1 ms Parse pro Dokument; bei 100
+suspendierten Tabs sind das ~0,13 s CPU und 6,5 MB CSS-Text, die jedes Dokument separat hält.
+Der Split würde für die Suspended-Seite nach dieser Schätzung **mindestens 97 % der
+`style.css`-Regel-Bytes** entfernen; der rekonstruierte Regeltext der getrimmten Fassung ist
+1 160 B groß (ohne Kommentare und Formatierung der 49 127 B Datei) und ihr Parse liegt unter
+der Messauflösung. Die 100-Dokument-Zeile ist eine Extrapolation, kein gemessener Lauf
+mit 100 Tabs. Die Zahlen stützen die Struktur-Aussagen, ersetzen aber kein Profiling der ganzen
+Extension: Netzwerk-/Disk-Latenz, Renderer-Start und Chrome-internes Caching sind nicht enthalten.
+
+**Verifikation dieser Welle (01.12.2026):** `npm test` 550/550 grün (38 Dateien), `npx grunt zip`
+gebaut. Der E2E-Lauf in Chrome for Testing lädt die Extension und besteht 38 von 39 Tests,
+inklusive Suspendieren/Unsuspendieren der Suspended-Seite; der eine Fehler betrifft die
+Darstellung eines gespeicherten Session-Namens (`historyItems.js`; von dieser Welle nicht
+berührt und auf diesem Rechner rot, nicht gegen `HEAD` gegengeprüft). `npm run lint` bleibt mit 127 Bestandsfehlern rot; die vier neuen
+Testdateien sind mit `npx eslint` sauber. `npm run lint:ci` war schon vor dieser Welle rot
+(226 Baseline-Einträge in unberührten Dateien); die 257 danach sind Zeilenverschiebungen, die
+Baseline wurde bewusst nicht neu erzeugt. Ein Handcheck der Suspended-Seite mit den Augen steht
+noch aus; der E2E-Lauf ersetzt ihn nicht.
+
+---
+
 ## Priorisierte Liste
 
 | # | Maßnahme | Wo | Aufwand | Nutzen | Status |
 |---|---|---|---|---|---|
 | 1 | Settings-Cache + parallele Reads | 🅄/🅵 | mittel | hoch | **erledigt** |
 | 2 | `suspended.js initTab()` auf einen `getSettings()`-Read | 🅄 | klein | mittel | **erledigt** |
-| 3 | **H2** Tab-State beim Seitenaufruf einmal lesen statt vier Mal | 🅄 | klein | hoch | offen (neu) |
-| 4 | **H3** Alarm-Sweep sequenzieren, per-Tab-Clear sparen | 🅄 | klein | hoch | offen (neu) |
+| 3 | **H2** Tab-State beim Seitenaufruf einmal lesen statt vier Mal | 🅄 | klein | hoch | **erledigt** |
+| 4 | **H3** Alarm-Sweep sequenzieren, per-Tab-Clear sparen | 🅄 | klein | hoch | **erledigt** |
 | 5 | **H5** Tab-State batchen und Writes awaiten | 🅄 | mittel | hoch | offen (neu) |
-| 6 | **H1** Favicon-Fingerprint im Cache statt Neu-Encode | 🅄 | klein–mittel | hoch | offen (neu) |
+| 6 | **H1** Favicon-Fingerprint im Cache statt Neu-Encode | 🅄 | klein–mittel | hoch | offen; Messlauf **N** |
 | 7 | **I1** Snoozy-SVGs durch WebP ersetzen | 🅵 | klein | mittel | offen (neu) |
-| 8 | **I2** toten Update-Banner entfernen | 🅵 | klein | mittel | offen (neu) |
+| 8 | **I2** toten Update-Banner entfernen | 🅵 | klein | mittel | umgesetzt, Handcheck offen |
 | 9 | **J1** Session-Snapshot: Read sparen, Signatur, Debounce | 🅄 | klein–mittel | mittel | offen (erweitert D) |
 | 10 | **I5** Modulgraph entkoppeln (Stufen 1–5, eigene PRs) | 🅄 | groß | hoch | offen (neu) |
 | 11 | **H9** Offscreen-Dokument nur bei Bedarf erzeugen | 🅵 | mittel | mittel | offen (neu) |
 | 12 | **H4/H8** invariante Reads hoisten, Fenstertyp cachen | 🅄 | mittel | mittel | offen (neu) |
 | 13 | **H6/H7** RegExp cachen, einen Fokus-Hop sparen | 🅄 | klein | mittel | offen (neu) |
-| 14 | **I3** `style.css` für die Suspended-Seite schneiden | 🅵 | mittel | mittel | offen (neu) |
-| 15 | **K3/K4/K5** Debounce, History-URL, beforeunload | 🅄/🅵 | klein | mittel | offen (neu) |
+| 14 | **I3** `style.css` für die Suspended-Seite schneiden | 🅵 | mittel | mittel | offen; Messlauf **N** |
+| 15 | **K3/K4/K5** Debounce, History-URL, beforeunload | 🅄/🅵 | klein | mittel | **K3 erledigt**; K4/K5 offen |
 | 16 | `FAVICON_MAX_LENGTH` (`gsCustomSuspend.js:223`) auf 4 KB oder Cache statt URL | 🅵 | klein | klein | offen |
 | 17 | History-Retry nur für frisch suspendierte Tabs | 🅵 | klein | klein | offen, erst messen |
 | 18 | **I4** Legacy-Bildsatz zusammenlegen | 🅵 | klein | klein | offen (neu) |
 | 19 | `no-undef` in `options.js` gegen aktuellen Code prüfen | 🅄 Issue | – | Korrektheit | offen |
 
+**Status „erledigt“** heißt: Code und Tests sind da. Der von AGENTS.md verlangte Handcheck der
+Suspended-Seite (I2) und ein grüner `npm run lint`-Lauf stehen weiterhin aus; siehe die
+Verifikation in **N**.
+
 ### Empfohlene Wellen
 
-- **Welle 1 (klein, gut abgrenzbar, hoher Hebel):** H2, H3, H6, K3, I1, I2.
-  Je eine PR, jede mit einem Test nach AGENTS.md; I1/I2 sind nutzersichtbar und brauchen
+- **Welle 1 (klein, gut abgrenzbar, hoher Hebel):** H2, H3, K3, I2, dazu H6 und I1.
+  **Stand 01.12.2026:** H2, H3, K3 und I2 sind umgesetzt; offen sind H6 und I1.
+  Je eine PR, jede mit einem Test nach AGENTS.md; I1 ist nutzersichtbar und braucht
   zusätzlich den Handcheck in Chrome.
 - **Welle 2 (Kernpfade):** H5, H1, J1. H5 und J1 brauchen Tests, die den heutigen
-  Property-Verlust bzw. den doppelten Snapshot reproduzieren.
+  Property-Verlust bzw. den doppelten Snapshot reproduzieren. H1 ist gemessen (**N**).
 - **Welle 3 (Feinschliff):** H9, H4, H8, H7, I3, K4, K5. H9 und I3 brauchen einen Handcheck,
-  H9 zusätzlich einen Test des „braucht Battery-Status“-Prädikats.
+  H9 zusätzlich einen Test des „braucht Battery-Status“-Prädikats. I3 ist gemessen (**N**).
 - **Welle 4 (Refactor-Serie, eigene Issues):** I5 in den Stufen 1–5. Erst nach den Wellen 1–3
   anfangen, weil deren Fixes dieselben Dateien berühren; jede Stufe eine PR, keine Stufe allein
   mehr als „Facade verschieben“ verkaufen.
