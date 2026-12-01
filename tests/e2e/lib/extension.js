@@ -7,6 +7,9 @@ import { fileURLToPath } from 'node:url';
 
 const run = promisify(execFile);
 const WINDOWS = process.platform === 'win32';
+// Git Bash puts its GNU tar first, and GNU tar reads C:\... as a remote host. Name
+// Windows' own bsdtar explicitly; it reads zip archives and is present on Windows 10+.
+const TAR = WINDOWS ? join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 
 // `grunt zip` names the zip after the version in the manifest, and leaves the zips of
@@ -24,7 +27,7 @@ export async function unpackExtension() {
   const zip = process.env.TMS_E2E_ZIP ? resolve(process.env.TMS_E2E_ZIP) : await buildZip();
   const dir = await mkdtemp(join(tmpdir(), 'tms-e2e-extension-'));
   // Windows has no unzip; its tar (bsdtar, Windows 10 and later) reads zip archives.
-  await (WINDOWS ? run('tar', ['-xf', zip, '-C', dir]) : run('unzip', ['-q', zip, '-d', dir]));
+  await (WINDOWS ? run(TAR, ['-xf', zip, '-C', dir]) : run('unzip', ['-q', zip, '-d', dir]));
   return {
     zip,
     dir,
