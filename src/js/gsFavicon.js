@@ -12,6 +12,8 @@ export const gsFavicon = (() => {
    * isDark              : boolean,
    * normalisedDataUrl   : string,
    * transparentDataUrl  : string,
+   * fp?                 : string,
+   * fpTransparent?      : string,
    * v?                  : number,
    * } } FavIconMeta
    */
@@ -19,12 +21,13 @@ export const gsFavicon = (() => {
   // Bumped whenever buildFaviconMeta()'s output format/cost characteristics change in a
   // way that makes a previously-cached entry (persisted in IndexedDB, potentially long
   // before this version shipped) worth rebuilding rather than reusing as-is — e.g. the
-  // MAX_FAVICON_DIMENSION cap below. isFaviconMetaValid() treats a missing/older version
-  // as invalid, so getFaviconMetaFromCache() falls through to the normal cache-miss path
-  // and rebuilds (and re-saves) it with the current logic, self-healing existing profiles
-  // over time as suspended tabs are naturally revisited, without needing to decode and
-  // measure every cached data URL just to detect an oversized one.
-  const FAVICON_META_VERSION = 2;
+  // MAX_FAVICON_DIMENSION cap below, or the stored fingerprints added in version 3.
+  // isFaviconMetaValid() treats a missing/older version as invalid, so
+  // getFaviconMetaFromCache() falls through to the normal cache-miss path and rebuilds
+  // (and re-saves) it with the current logic, self-healing existing profiles over time as
+  // suspended tabs are naturally revisited. Version 3 also lets validation compare the
+  // fingerprints stored on the row instead of decoding both data URLs on every hit.
+  const FAVICON_META_VERSION = 3;
 
   // const GOOGLE_S2_URL = 'https://www.google.com/s2/favicons?domain_url=';
   /** @type { FavIconMeta } */
@@ -109,14 +112,10 @@ export const gsFavicon = (() => {
     /** @type { FavIconMeta } */
     let faviconMeta;
     try {
-      faviconMeta = await gsUtils.executeWithRetries(buildFaviconMeta, [url], 4, 0);
+      faviconMeta = await gsUtils.executeWithRetries(buildFaviconMetaForCache, [url], 4, 0);
       const url2  = `${url}Transparent`;
-      const [normalisedFingerprint, transparentFingerprint] = await Promise.all([
-        createImageFingerprint(faviconMeta.normalisedDataUrl),
-        createImageFingerprint(faviconMeta.transparentDataUrl),
-      ]);
-      _defaultFaviconFingerprintById[url]   = normalisedFingerprint;
-      _defaultFaviconFingerprintById[url2]  = transparentFingerprint;
+      _defaultFaviconFingerprintById[url]   = faviconMeta.fp;
+      _defaultFaviconFingerprintById[url2]  = faviconMeta.fpTransparent;
       return faviconMeta;
     }
     catch (error) {
@@ -233,7 +232,7 @@ export const gsFavicon = (() => {
     const chromeFavIconUrl = getChromeFavIconUrl(url);
     gsUtils.log('gsFavicon', 'buildFaviconMetaFromChrome', url, chromeFavIconUrl);
     try {
-      const faviconMeta = await buildFaviconMeta(chromeFavIconUrl);
+      const faviconMeta = await buildFaviconMetaForCache(chromeFavIconUrl);
       const isValid     = await isFaviconMetaValid(faviconMeta);
       if (isValid) {
         return faviconMeta;
@@ -256,7 +255,7 @@ export const gsFavicon = (() => {
     if (favIconUrl && !gsMascot.resolveBothUrls('img/ic_suspendy_16x16.webp').includes(favIconUrl)) {
       gsUtils.log('gsFavicon', 'buildFaviconMetaFromTab', favIconUrl);
       try {
-        const faviconMeta = await buildFaviconMeta(favIconUrl);
+        const faviconMeta = await buildFaviconMetaForCache(favIconUrl);
         const isValid     = await isFaviconMetaValid(faviconMeta);
         if (isValid) {
           return faviconMeta;
@@ -292,6 +291,10 @@ export const gsFavicon = (() => {
   async function saveFaviconMetaToCache(url, faviconMeta) {
     const fullUrl = gsUtils.getRootUrl(url, true, false);
     // const rootUrl = gsUtils.getRootUrl(url, false, false);
+    if (!faviconMeta?.fp || !faviconMeta?.fpTransparent) {
+      gsUtils.warning('gsFavicon', 'Refusing to cache favicon without fingerprints', fullUrl);
+      return;
+    }
     gsUtils.log('gsFavicon', `Saving favicon cache entry for ${fullUrl}`, faviconMeta);
     await gsIndexedDb.addFaviconMeta(fullUrl, Object.assign({}, faviconMeta));
     // gsUtils.log('gsFavicon', `Saving favicon cache entry for ${rootUrl}`, faviconMeta);
@@ -305,18 +308,25 @@ export const gsFavicon = (() => {
   async function isFaviconMetaValid(faviconMeta) {
     if (
       !faviconMeta ||
+      typeof faviconMeta.normalisedDataUrl !== 'string' ||
+      !faviconMeta.normalisedDataUrl ||
+      typeof faviconMeta.transparentDataUrl !== 'string' ||
+      !faviconMeta.transparentDataUrl ||
       faviconMeta.normalisedDataUrl === 'data:,' ||
       faviconMeta.transparentDataUrl === 'data:,' ||
       // A cached entry from before FAVICON_META_VERSION existed (or from an older version
       // of it) may have been built without the MAX_FAVICON_DIMENSION cap in
-      // buildFaviconMeta() — treating it as invalid here sends every caller down the
-      // normal cache-miss path, which rebuilds (and re-saves) it with the current logic.
-      faviconMeta.v !== FAVICON_META_VERSION
+      // buildFaviconMeta(), or without the fingerprints added in version 3 — treating it
+      // as invalid here sends every caller down the normal cache-miss path, which rebuilds
+      // (and re-saves) it with the current logic.
+      faviconMeta.v !== FAVICON_META_VERSION ||
+      typeof faviconMeta.fp !== 'string' ||
+      !faviconMeta.fp ||
+      typeof faviconMeta.fpTransparent !== 'string' ||
+      !faviconMeta.fpTransparent
     ) {
       return false;
     }
-    const normalisedFingerprint   = await createImageFingerprint(faviconMeta.normalisedDataUrl);
-    const transparentFingerprint  = await createImageFingerprint(faviconMeta.transparentDataUrl);
 
     if (!Object.keys(_defaultFaviconFingerprintById).length) {
       await getFaviconDefaults();
@@ -325,8 +335,8 @@ export const gsFavicon = (() => {
     for (const id of Object.keys(_defaultFaviconFingerprintById)) {
       const defaultFaviconFingerprint = _defaultFaviconFingerprintById[id];
       if (
-        normalisedFingerprint === defaultFaviconFingerprint ||
-        transparentFingerprint === defaultFaviconFingerprint
+        faviconMeta.fp === defaultFaviconFingerprint ||
+        faviconMeta.fpTransparent === defaultFaviconFingerprint
       ) {
         // gsUtils.log('gsFavicon', `FaviconMeta not valid as it matches fingerprint of default favicon ${id}`, faviconMeta);
         return false;
@@ -343,12 +353,25 @@ export const gsFavicon = (() => {
   function createImageFingerprint(dataUrl) {
     return new Promise((resolve, reject) => {
       const img = new Image();
+      const fail = (reason) => {
+        clearTimeout(timeout);
+        reject(reason);
+      };
+      const timeout = setTimeout(() => {
+        fail(`Failed to load fingerprint image for ${dataUrl}`);
+      }, 5 * 1000);
       img.onload = async () => {
-        const canvas  = document.createElement('canvas');
-        const context = canvas.getContext('2d');
-        const threshold = 80;
+        clearTimeout(timeout);
+        try {
+          const canvas  = document.createElement('canvas');
+          const context = canvas.getContext('2d');
+          const threshold = 80;
 
-        if (context) {
+          if (!context) {
+            fail('Failed to get canvas context');
+            return;
+          }
+
           canvas.width = 16;
           canvas.height = 16;
           context.drawImage(img, 0, 0, 16, 16);
@@ -365,22 +388,23 @@ export const gsFavicon = (() => {
             imageData.data[i + 3] = 255;
           }
           context.putImageData(imageData, 0, 0);
-          const fingerprintDataUrl = canvas.toDataURL('image/png');
-          resolve(fingerprintDataUrl);
+          resolve(canvas.toDataURL('image/png'));
         }
-        else {
-          reject('Failed to get canvas context');
+        catch (error) {
+          fail(error);
         }
       };
+      img.onerror = () => fail(`Failed to load fingerprint image for ${dataUrl}`);
       img.src = dataUrl;
     });
   }
 
   /**
    * @param   { string }  url
+   * @param   { { withFingerprints?: boolean } } [options]
    * @returns { Promise<FavIconMeta> }
    */
-  function buildFaviconMeta(url) {
+  function buildFaviconMeta(url, { withFingerprints = false } = {}) {
     // gsUtils.log( 'gsFavicon', 'buildFaviconMeta', url );
     const timeout = 5 * 1000;
     return new Promise((resolve, reject) => {
@@ -395,9 +419,7 @@ export const gsFavicon = (() => {
       // 12-16-2018 ::: @CollinChaffin ::: https://bugs.chromium.org/p/chromium/issues/detail?id=718352#c10
       img.crossOrigin = 'Anonymous';
 
-      img.onload = () => {
-        clearTimeout(overtimeTimer);
-
+      const buildMetaFromLoadedImage = async () => {
         // faviconMeta.normalisedDataUrl/transparentDataUrl only ever end up as a tab-bar
         // <img>/<link rel="icon"> in suspended.js (setFaviconMeta()) — never rendered above
         // a few dozen px regardless of source resolution. Some sites serve a much larger
@@ -421,14 +443,7 @@ export const gsFavicon = (() => {
         if (context) {
           context.drawImage(img, 0, 0, canvas.width, canvas.height);
 
-          let imageData;
-          try {
-            imageData = context.getImageData(0, 0, canvas.width, canvas.height);
-          }
-          catch (error) {
-            reject(error);
-            return;
-          }
+          const imageData = context.getImageData(0, 0, canvas.width, canvas.height);
 
           const origDataArray = imageData.data;
 
@@ -457,8 +472,7 @@ export const gsFavicon = (() => {
 
           // safety check to make sure image is not completely transparent
           if (maxAlpha === 0) {
-            reject(`Aborting favicon generation as image is completely transparent ${url}`);
-            return;
+            throw new Error(`Aborting favicon generation as image is completely transparent ${url}`);
           }
 
           const darkLightDiff = (light - dark) / (canvas.width * canvas.height);
@@ -485,14 +499,43 @@ export const gsFavicon = (() => {
             transparentDataUrl,
             v: FAVICON_META_VERSION,
           };
-          resolve(faviconMeta);
+          if (!withFingerprints) {
+            return faviconMeta;
+          }
+          const [fp, fpTransparent] = await Promise.all([
+            createImageFingerprint(normalisedDataUrl),
+            createImageFingerprint(transparentDataUrl),
+          ]);
+          return { ...faviconMeta, fp, fpTransparent };
         }
-        else {
-          reject('Failed to get canvas context');
+        throw new Error('Failed to get canvas context');
+      };
+
+      img.onload = async () => {
+        clearTimeout(overtimeTimer);
+        try {
+          resolve(await buildMetaFromLoadedImage());
         }
+        catch (error) {
+          reject(error);
+        }
+      };
+      img.onerror = () => {
+        clearTimeout(overtimeTimer);
+        reject(`Failed to load img.src for ${url}`);
       };
       img.src = url;
     });
+  }
+
+  /**
+   * Builds the metadata that is written to the favicon cache. A cache row needs the two
+   * fingerprints, while the raw builder used for favicon passthrough must not pay for them.
+   * @param { string } url
+   * @returns { Promise<FavIconMeta> }
+   */
+  async function buildFaviconMetaForCache(url) {
+    return buildFaviconMeta(url, { withFingerprints: true });
   }
 
   return {
@@ -503,5 +546,6 @@ export const gsFavicon = (() => {
     // saveFaviconMetaToCache,
     isFaviconMetaValid,
     buildFaviconMeta,
+    buildFaviconMetaForCache,
   };
 })();

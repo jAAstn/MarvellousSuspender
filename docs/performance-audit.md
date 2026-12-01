@@ -1,14 +1,14 @@
 # Performance-Audit & Optimierungspotenzial
 
-> **Stand:** 01.12.2026 · Manifest 9.1.0.2 · Branch `eigen-9.1.0-neu`
+> **Stand:** 01.12.2026 · Manifest 9.1.0.3 · Branch `eigen-9.1.0-neu`
 > Grundlage: Code-Analyse plus lokale Mikrobenchmarks der Cache-Pfade, seit 01.12.2026 auch ein
 > kleiner Chromium-Messlauf für H1/I3 (**N**). **Kein** Profiling der ganzen Extension: die Zahlen
 > gelten für den genannten Arbeitsschritt, nicht als Laufzeitversprechen für jeden Rechner.
 >
 > **Nachtrag 01.12.2026:** zweiter vollständiger Durchgang über `src/js` und die Assets
 > (Abschnitte **H–M**). Baseline vor der Änderung: `npm test` 538/538 grün, 34 Dateien.
-> **Stand nach Welle 1 (01.12.2026):** `npm test` 550/550 grün, 38 Dateien; H2, H3, I2 und K3
-> umgesetzt, H1 und I3 in **N** gemessen.
+> **Stand nach Welle 1 und H1 (01.12.2026):** `npm test` 571/571 grün, 39 Dateien; H2, H3, I2,
+> K3 und H1 umgesetzt, I3 in **N** gemessen.
 > Die Abschnitte H–K sind Befunde aus diesem Durchgang; J ergänzt D, L listet Feature-Ideen,
 > M hält fest, was bewusst unverändert bleibt.
 
@@ -127,8 +127,9 @@ Stellen auseinanderläuft.
 
 ### H1. Favicon-Validierung baut pro Cache-Treffer zwei Bilder neu
 
-**Ort:** `gsFavicon.js:305-341` (`isFaviconMetaValid`), `343-381` (`createImageFingerprint`),
-Aufrufer `275-290` (Cache-Hit) und `232-273` (nach jedem Neuaufbau).
+**Ort:** `gsFavicon.js` (`isFaviconMetaValid`, `createImageFingerprint`), Aufrufer im
+Cache-Hit-Pfad (`getFaviconMetaFromCache`) und nach jedem Neuaufbau
+(`buildFaviconMetaFromChrome` / `buildFaviconMetaFromTab`).
 
 **Befund:** Jeder Cache-Treffer lädt `normalisedDataUrl` und `transparentDataUrl` in je ein
 `Image`, zeichnet 16×16 auf ein Canvas, liest `getImageData` und kodiert zwei PNGs per
@@ -140,14 +141,32 @@ mehrfach (Cache-Pfad, Chrome-Pfad, Tab-Pfad).
 **Vorschlag:** Fingerprints beim Schreiben berechnen und im Datensatz ablegen (`fp`,
 `fpTransparent`); `isFaviconMetaValid()` vergleicht dann nur noch Strings.
 `FAVICON_META_VERSION` auf 3 erhöhen – der dort dokumentierte Selbstheilungsmechanismus baut
-alte Einträge einmalig neu. Kein neues Storage, keine Migration.
+alte Einträge einmalig neu. Kein neuer Store, keine Migration; pro Zeile kommen zwei
+Fingerprint-Felder dazu (zusammen rund 320 B bei 16×16-Monochrom-Fingerprints).
 
-**Wirkung:** Nach dem Fix **null** Bild-Decodes und -Encodes pro Cache-Treffer: die beiden
-Fingerprints entstehen einmal beim Aufbau des Eintrags und werden danach nur noch verglichen.
+**Wirkung:** Nach dem Fix **null** Bild-Decodes und -Encodes pro Cache-Treffer, sobald die
+Default-Fingerprints geladen sind (der erste Treffer einer Sitzung baut sie bei leerem
+Session-Cache einmalig auf): die beiden Fingerprints entstehen einmal beim Aufbau des Eintrags
+und werden danach nur noch verglichen.
 **Messlauf (01.12.2026):** siehe **N**.
 
-**Risiko/Tests:** `tests/e2e/extension.e2e.js` prüft die Favicon-Validierung mit; Unit-Test für
-Feld, Versionsmismatch und den Fingerprint-Vergleich nötig.
+**Status:** umgesetzt am 01.12.2026 (`gsFavicon.js`, `health.js`). Der explizite
+`buildFaviconMetaForCache()` legt `fp` / `fpTransparent` auf den Cache- und Default-Pfaden an
+und wird auch von `health.js` und dem E2E-Test verwendet; `buildFaviconMeta()` bleibt für die
+Favicon-Durchreichung (`suspended.js`) fingerprint-frei, damit dieser Pfad nicht zwei
+zusätzliche Encodes zahlt. `saveFaviconMetaToCache()` schreibt keinen Datensatz ohne beide
+Fingerprints. `isFaviconMetaValid()` vergleicht nur noch diese Strings. `FAVICON_META_VERSION`
+ist jetzt 3: Einträge aus Version 2 werden beim nächsten Besuch einmalig neu gebaut und dabei
+mit Fingerprints gespeichert. `tests/gsFavicon.fingerprintCache.test.js` prüft String-Vergleich
+ohne `Image`, fehlende/leere Fingerprints und Data-URLs, den Versionsmismatch, beide
+Fingerprint-Felder am erzeugten Datensatz, den vollständigen Cache-Miss → Speichern →
+Cache-Hit-Pfad (der zweite Aufruf baut kein `Image` mehr) sowie `onerror`, Canvas-Ausnahmen im
+Fingerprint- und im Quell-Builder und den 5-Sekunden-Timeout der Fingerprint-Erzeugung. Der
+E2E-Favicon-Test baut seinen Datensatz ebenfalls über `buildFaviconMetaForCache()`.
+
+**Risiko/Tests:** Der Version-Bump invalidiert vorhandene Cache-Einträge einmalig; das ist der
+dokumentierte Selbstheilungspfad, kein Migrationsschritt. Der Test prüft außerdem, dass ein
+Cache-Treffer kein `Image` mehr konstruiert.
 
 ### H2. `handleUnsuspendedTabStateChanged()` liest den Tab-State vier Mal einzeln
 
@@ -495,7 +514,7 @@ nicht ausdrücklich als Hochrechnung markiert, und keine Zusage für einen ander
 | H1: zwei Fingerprints pro Cache-Treffer, 32-px-Quellen | 2,48 ms im Mittel (p50 2,4; p95 2,8; n=200) |
 | H1: dasselbe, 64-px-Quellen | 2,50 ms (p50 2,4; p95 3,4; n=200) |
 | H1: dasselbe, 128-px-Quellen (Maximum aus `MAX_FAVICON_DIMENSION`) | 2,33 ms (p50 2,3; p95 2,7; n=100) |
-| H1: vorgeschlagener String-Vergleich statt Neu-Encode | 200 000 Vergleiche in 3,2–11,2 ms, also < 0,0001 ms pro Treffer |
+| H1: String-Vergleich statt Neu-Encode (umgesetzt) | 200 000 Vergleiche in 3,2–11,2 ms, also < 0,0001 ms pro Treffer |
 | I3: `style.css` | 49 127 B, 278 Top-Level-Regeln über `<style>` (277 über `CSSStyleSheet.replaceSync` im Coverage-Lauf; 292 Style-Regeln inkl. `@media`, 302 Regeln rekursiv), 0,90–1,01 ms Parse (zwei Läufe) |
 | I3: `suspended.css` / `tokens.css` / `critical.css` | 6 604 / 6 981 / 1 842 B, 46 / 7 / 4 Regeln, 0,14 / ~0 / ~0 ms |
 | I3: alle vier Stylesheets, wie die Seite sie lädt | 64 554 B, 335 Regeln (278 + 46 + 7 + 4), 1,26 ms Parse (p50 1,2; p95 1,9; n=40) |
@@ -519,10 +538,11 @@ und `src/suspended.html` über einen statischen Server laden, das HTML per `DOMP
 die Parse-Zeit über `<style>`-Elemente messen und die Regeln rekursiv sammeln; jeden Selektor
 gegen das DOM in den genannten sieben Body-Zuständen prüfen.
 
-**Einordnung:** H1 kostet heute rund 2,3–2,5 ms pro Cache-Treffer, praktisch unabhängig von
-der Quellgröße zwischen 32 und 128 px – der Löwenanteil ist der PNG-Encode, nicht der Decode.
-Der vorgeschlagene Fingerprint im Datensatz ersetzt das durch einen String-Vergleich, der um
-fünf Größenordnungen billiger ist. I3 kostet heute rund 1 ms Parse pro Dokument; bei 100
+**Einordnung:** H1 kostete vor dem Fix rund 2,3–2,5 ms pro Cache-Treffer, praktisch unabhängig
+von der Quellgröße zwischen 32 und 128 px – der Löwenanteil war der PNG-Encode, nicht der
+Decode. Der jetzt gespeicherte Fingerprint ersetzt das durch einen String-Vergleich, der nach
+derselben Messung um fünf Größenordnungen billiger ist; die 2,3–2,5 ms sind der Vorher-Wert,
+nicht die Kosten des neuen Pfads. I3 kostet heute rund 1 ms Parse pro Dokument; bei 100
 suspendierten Tabs sind das ~0,13 s CPU und 6,5 MB CSS-Text, die jedes Dokument separat hält.
 Der Split würde für die Suspended-Seite nach dieser Schätzung **mindestens 97 % der
 `style.css`-Regel-Bytes** entfernen; der rekonstruierte Regeltext der getrimmten Fassung ist
@@ -531,12 +551,16 @@ der Messauflösung. Die 100-Dokument-Zeile ist eine Extrapolation, kein gemessen
 mit 100 Tabs. Die Zahlen stützen die Struktur-Aussagen, ersetzen aber kein Profiling der ganzen
 Extension: Netzwerk-/Disk-Latenz, Renderer-Start und Chrome-internes Caching sind nicht enthalten.
 
-**Verifikation dieser Welle (01.12.2026):** `npm test` 550/550 grün (38 Dateien), `npx grunt zip`
-gebaut. Der E2E-Lauf in Chrome for Testing lädt die Extension und besteht 38 von 39 Tests,
-inklusive Suspendieren/Unsuspendieren der Suspended-Seite; der eine Fehler betrifft die
-Darstellung eines gespeicherten Session-Namens (`historyItems.js`; von dieser Welle nicht
-berührt und auf diesem Rechner rot, nicht gegen `HEAD` gegengeprüft). `npm run lint` bleibt mit 127 Bestandsfehlern rot; die vier neuen
-Testdateien sind mit `npx eslint` sauber. `npm run lint:ci` war schon vor dieser Welle rot
+**Verifikation (01.12.2026):** `npm test` 571/571 grün (39 Dateien), `npx grunt zip` baut
+`build/zip/tms-9.1.0.3.zip`. Der letzte E2E-Lauf in Chrome for Testing lädt die Extension und
+besteht 38 von 39 Tests, inklusive Suspendieren/Unsuspendieren der Suspended-Seite; der eine
+Fehler betrifft die Darstellung eines gespeicherten Session-Namens (`historyItems.js`; von
+dieser Welle nicht berührt und auf diesem Rechner rot, nicht gegen `HEAD` gegengeprüft). Dieser
+Lauf liegt vor der Umstellung auf `buildFaviconMetaForCache()`; nach der Umstellung wurde er auf
+ausdrücklichen Wunsch nicht erneut gestartet (kein `browser.js`, kein `chrome.exe`). `npm run lint`
+bleibt mit 127 Bestandsfehlern rot; `gsFavicon.js` und die neue Testdatei sind mit `npx eslint`
+fehlerfrei (Warnungen aus dem Bestand bleiben), `health.js` behält seine zwei
+Promise-Bestandsfehler an 467/483. `npm run lint:ci` war schon vor dieser Welle rot
 (226 Baseline-Einträge in unberührten Dateien); die 257 danach sind Zeilenverschiebungen, die
 Baseline wurde bewusst nicht neu erzeugt. Ein Handcheck der Suspended-Seite mit den Augen steht
 noch aus; der E2E-Lauf ersetzt ihn nicht.
@@ -552,7 +576,7 @@ noch aus; der E2E-Lauf ersetzt ihn nicht.
 | 3 | **H2** Tab-State beim Seitenaufruf einmal lesen statt vier Mal | 🅄 | klein | hoch | **erledigt** |
 | 4 | **H3** Alarm-Sweep sequenzieren, per-Tab-Clear sparen | 🅄 | klein | hoch | **erledigt** |
 | 5 | **H5** Tab-State batchen und Writes awaiten | 🅄 | mittel | hoch | offen (neu) |
-| 6 | **H1** Favicon-Fingerprint im Cache statt Neu-Encode | 🅄 | klein–mittel | hoch | offen; Messlauf **N** |
+| 6 | **H1** Favicon-Fingerprint im Cache statt Neu-Encode | 🅄 | klein–mittel | hoch | **erledigt** (01.12.2026); Messlauf **N** |
 | 7 | **I1** Snoozy-SVGs durch WebP ersetzen | 🅵 | klein | mittel | offen (neu) |
 | 8 | **I2** toten Update-Banner entfernen | 🅵 | klein | mittel | umgesetzt, Handcheck offen |
 | 9 | **J1** Session-Snapshot: Read sparen, Signatur, Debounce | 🅄 | klein–mittel | mittel | offen (erweitert D) |

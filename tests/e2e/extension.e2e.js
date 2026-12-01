@@ -544,7 +544,7 @@ describe('the stores that keep one row per url', () => {
       context.fillRect(0, 0, 8, 16);
       context.fillStyle = '#000000';
       context.fillRect(8, 0, 8, 16);
-      const meta = await gsFavicon.buildFaviconMeta(canvas.toDataURL('image/png'));
+      const meta = await gsFavicon.buildFaviconMetaForCache(canvas.toDataURL('image/png'));
       const valid = await gsFavicon.isFaviconMetaValid(meta);
 
       // Chrome has no favicon for this host and the tab gives none, so the lookup for

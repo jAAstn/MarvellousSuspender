@@ -270,7 +270,7 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
         // gsUtils.log(tab.id, 'Suspended');
 
         if (tab.favIconUrl) {
-          const faviconMeta = await gsFavicon.buildFaviconMeta(tab.favIconUrl);
+          const faviconMeta = await gsFavicon.buildFaviconMetaForCache(tab.favIconUrl);
           const isExtension = EXTENSION_FAVICON_URLS.includes(tab.favIconUrl);
           const isValid     = await gsFavicon.isFaviconMetaValid(faviconMeta);
 
