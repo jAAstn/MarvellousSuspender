@@ -7,7 +7,7 @@
 >
 > **Nachtrag 01.12.2026:** zweiter vollständiger Durchgang über `src/js` und die Assets
 > (Abschnitte **H–M**). Baseline vor der Änderung: `npm test` 538/538 grün, 34 Dateien.
-> **Stand nach Welle 1 und H1 (01.12.2026):** `npm test` 571/571 grün, 39 Dateien; H2, H3, I2,
+> **Stand nach Welle 1 und H1 (01.12.2026):** `npm test` 577/577 grün, 40 Dateien; H2, H3, I2,
 > K3 und H1 umgesetzt, I3 in **N** gemessen.
 > Die Abschnitte H–K sind Befunde aus diesem Durchgang; J ergänzt D, L listet Feature-Ideen,
 > M hält fest, was bewusst unverändert bleibt.
@@ -161,8 +161,11 @@ mit Fingerprints gespeichert. `tests/gsFavicon.fingerprintCache.test.js` prüft 
 ohne `Image`, fehlende/leere Fingerprints und Data-URLs, den Versionsmismatch, beide
 Fingerprint-Felder am erzeugten Datensatz, den vollständigen Cache-Miss → Speichern →
 Cache-Hit-Pfad (der zweite Aufruf baut kein `Image` mehr) sowie `onerror`, Canvas-Ausnahmen im
-Fingerprint- und im Quell-Builder und den 5-Sekunden-Timeout der Fingerprint-Erzeugung. Der
-E2E-Favicon-Test baut seinen Datensatz ebenfalls über `buildFaviconMetaForCache()`.
+Fingerprint- und im Quell-Builder und den 5-Sekunden-Timeout der Fingerprint-Erzeugung.
+`tests/gsFavicon.defaults.test.js` prüft, dass die Default-Pfade 16 Fingerprints (8 Icons × 2)
+speichern und ein Default-Match abgelehnt wird; der Save-Guard ist im Fingerprint-Cache-Test
+für fehlende, nur normale und nur transparente Fingerprints abgedeckt. Der E2E-Favicon-Test baut
+seinen Datensatz ebenfalls über `buildFaviconMetaForCache()`.
 
 **Risiko/Tests:** Der Version-Bump invalidiert vorhandene Cache-Einträge einmalig; das ist der
 dokumentierte Selbstheilungspfad, kein Migrationsschritt. Der Test prüft außerdem, dass ein
@@ -551,16 +554,17 @@ der Messauflösung. Die 100-Dokument-Zeile ist eine Extrapolation, kein gemessen
 mit 100 Tabs. Die Zahlen stützen die Struktur-Aussagen, ersetzen aber kein Profiling der ganzen
 Extension: Netzwerk-/Disk-Latenz, Renderer-Start und Chrome-internes Caching sind nicht enthalten.
 
-**Verifikation (01.12.2026):** `npm test` 571/571 grün (39 Dateien), `npx grunt zip` baut
+**Verifikation (01.12.2026):** `npm test` 577/577 grün (40 Dateien), `npx grunt zip` baut
 `build/zip/tms-9.1.0.3.zip`. Der letzte E2E-Lauf in Chrome for Testing lädt die Extension und
 besteht 38 von 39 Tests, inklusive Suspendieren/Unsuspendieren der Suspended-Seite; der eine
 Fehler betrifft die Darstellung eines gespeicherten Session-Namens (`historyItems.js`; von
 dieser Welle nicht berührt und auf diesem Rechner rot, nicht gegen `HEAD` gegengeprüft). Dieser
 Lauf liegt vor der Umstellung auf `buildFaviconMetaForCache()`; nach der Umstellung wurde er auf
 ausdrücklichen Wunsch nicht erneut gestartet (kein `browser.js`, kein `chrome.exe`). `npm run lint`
-bleibt mit 127 Bestandsfehlern rot; `gsFavicon.js` und die neue Testdatei sind mit `npx eslint`
-fehlerfrei (Warnungen aus dem Bestand bleiben), `health.js` behält seine zwei
-Promise-Bestandsfehler an 467/483. `npm run lint:ci` war schon vor dieser Welle rot
+bleibt mit 125 Bestandsfehlern rot; die neuen Testdateien sowie `gsFavicon.js` und `health.js`
+sind mit `npx eslint` fehlerfrei (Warnungen aus dem Bestand bleiben). `tgs.js` behält seine fünf
+bereits vor dieser Welle vorhandenen Promise-Fehler an 153/1353/1926/1984. `npm run lint:ci`
+war schon vor dieser Welle rot
 (226 Baseline-Einträge in unberührten Dateien); die 257 danach sind Zeilenverschiebungen, die
 Baseline wurde bewusst nicht neu erzeugt. Ein Handcheck der Suspended-Seite mit den Augen steht
 noch aus; der E2E-Lauf ersetzt ihn nicht.

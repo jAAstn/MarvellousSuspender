@@ -543,7 +543,7 @@ export const gsFavicon = (() => {
     getFaviconMeta,
     getChromeFavIconUrl,
     // buildFaviconMetaFromChrome,
-    // saveFaviconMetaToCache,
+    saveFaviconMetaToCache,
     isFaviconMetaValid,
     buildFaviconMeta,
     buildFaviconMetaForCache,

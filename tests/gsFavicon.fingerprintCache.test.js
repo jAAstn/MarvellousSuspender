@@ -129,6 +129,36 @@ describe('isFaviconMetaValid cached fingerprints', () => {
   });
 });
 
+describe('saveFaviconMetaToCache guard', () => {
+  it.each([
+    ['no fingerprints', {}],
+    ['only the normalised fingerprint', { fp: 'data:image/png;base64,normalised-fp' }],
+    ['only the transparent fingerprint', { fpTransparent: 'data:image/png;base64,transparent-fp' }],
+  ])('does not write a row with %s', async (_, overrides) => {
+    const add = vi.spyOn(gsIndexedDb, 'addFaviconMeta').mockResolvedValue();
+
+    await gsFavicon.saveFaviconMetaToCache('https://example.com/watch', {
+      v: 3,
+      normalisedDataUrl: 'data:image/png;base64,normalised',
+      transparentDataUrl: 'data:image/png;base64,transparent',
+      ...overrides,
+    });
+
+    expect(add).not.toHaveBeenCalled();
+  });
+
+  it('writes a complete row under the root url', async () => {
+    const add = vi.spyOn(gsIndexedDb, 'addFaviconMeta').mockResolvedValue();
+    const meta = faviconMeta();
+
+    await gsFavicon.saveFaviconMetaToCache('https://example.com/watch', meta);
+
+    expect(add).toHaveBeenCalledTimes(1);
+    expect(add.mock.calls[0][0]).toBe('example.com/watch');
+    expect(add.mock.calls[0][1]).toMatchObject(meta);
+  });
+});
+
 describe('buildFaviconMeta cache fingerprints', () => {
   beforeEach(() => {
     encoded = 0;

@@ -496,6 +496,9 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
       window.scrollTo({ top: 0, behavior: 'smooth' });
     });
 
+    return undefined;
+  }).catch((error) => {
+    gsUtils.error('health', 'Failed to initialise the health page', error);
   });
 
 })();
