@@ -150,12 +150,17 @@ export const tgs = (function() {
   function unwhitelistHighlightedTab(callback) {
     getCurrentlyActiveTab((activeTab) => {
       if (activeTab) {
-        gsUtils.removeFromWhitelist(activeTab.url).then(() => {
-          calculateTabStatus(activeTab, null, (status) => {
-            setIconStatus(status, activeTab.id);
-            if (callback) callback(status);
+        gsUtils.removeFromWhitelist(activeTab.url)
+          .then(() => {
+            calculateTabStatus(activeTab, null, (status) => {
+              setIconStatus(status, activeTab.id);
+              if (callback) callback(status);
+            });
+            return undefined;
+          })
+          .catch((error) => {
+            gsUtils.warning(activeTab.id, 'tgs', 'unwhitelistHighlightedTab', 'Failed to remove from whitelist', error);
           });
-        });
       }
       else {
         if (callback) callback(gsUtils.STATUS_UNKNOWN);
@@ -1377,7 +1382,7 @@ export const tgs = (function() {
           resolve();
           return;
         }
-        fn(token).then(resolve, reject).finally(release);
+        return fn(token).then(resolve, reject).finally(release);
       };
       if (_initSuspendedTabActive < INIT_SUSPENDED_TAB_CONCURRENCY) run();
       else _initSuspendedTabQueue.push({ tabId, run, resolve });
@@ -2013,8 +2018,12 @@ export const tgs = (function() {
           return;
         }
         callback(gsUtils.STATUS_UNKNOWN);
+        return undefined;
       },
-    );
+    ).catch((error) => {
+      gsUtils.warning(tab.id, 'tgs', 'calculateTabStatus', 'getContentScriptStatus failed', error);
+      callback(gsUtils.STATUS_UNKNOWN);
+    });
   }
 
   function getActiveTabStatus(callback) {

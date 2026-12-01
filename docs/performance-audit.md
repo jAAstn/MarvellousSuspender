@@ -7,7 +7,7 @@
 >
 > **Nachtrag 01.12.2026:** zweiter vollständiger Durchgang über `src/js` und die Assets
 > (Abschnitte **H–M**). Baseline vor der Änderung: `npm test` 538/538 grün, 34 Dateien.
-> **Stand nach Welle 1, H1 und H5 (01.12.2026):** `npm test` 589/589 grün, 42 Dateien; H2, H3,
+> **Stand nach Welle 1, H1 und H5 (01.12.2026):** `npm test` 591/591 grün, 43 Dateien; H2, H3,
 > H5 (innerhalb eines Kontexts), I2 und H1 umgesetzt, I3 in **N** gemessen. Der
 > kontextübergreifende Race aus H5 bleibt offen.
 > Die Abschnitte H–K sind Befunde aus diesem Durchgang; J ergänzt D, L listet Feature-Ideen,
@@ -572,17 +572,17 @@ der Messauflösung. Die 100-Dokument-Zeile ist eine Extrapolation, kein gemessen
 mit 100 Tabs. Die Zahlen stützen die Struktur-Aussagen, ersetzen aber kein Profiling der ganzen
 Extension: Netzwerk-/Disk-Latenz, Renderer-Start und Chrome-internes Caching sind nicht enthalten.
 
-**Verifikation (01.12.2026):** `npm test` 589/589 grün (42 Dateien), `npx grunt zip` baut
+**Verifikation (01.12.2026):** `npm test` 591/591 grün (43 Dateien), `npx grunt zip` baut
 `build/zip/tms-9.1.0.3.zip`. Der letzte E2E-Lauf in Chrome for Testing lädt die Extension und
 besteht 38 von 39 Tests, inklusive Suspendieren/Unsuspendieren der Suspended-Seite; der eine
 Fehler betrifft die Darstellung eines gespeicherten Session-Namens (`historyItems.js`; von
 dieser Welle nicht berührt und auf diesem Rechner rot, nicht gegen `HEAD` gegengeprüft). Dieser
 Lauf liegt vor der Umstellung auf `buildFaviconMetaForCache()`; nach der Umstellung wurde er auf
 ausdrücklichen Wunsch nicht erneut gestartet (kein `browser.js`, kein `chrome.exe`). `npm run lint`
-bleibt mit 125 Bestandsfehlern rot; die neuen Testdateien sowie `gsFavicon.js`, `gsStorage.js` und
-`health.js` sind mit `npx eslint` fehlerfrei (Warnungen aus dem Bestand bleiben). `tgs.js` behält
-seine fünf bereits vor dieser Welle vorhandenen Promise-Fehler an 153/1380/1953/2011; die
-H5-Änderungen fügen dort keinen hinzu. `npm run lint:ci` war schon vor dieser Welle rot
+bleibt mit 120 Bestandsfehlern rot; die neuen Testdateien sowie `gsFavicon.js`, `gsStorage.js`,
+`health.js` und `tgs.js` sind mit `npx eslint` fehlerfrei (Warnungen aus dem Bestand bleiben).
+Die verbleibenden 120 Fehler liegen außerhalb dieser Änderung. `npm run lint:ci` war schon vor
+dieser Welle rot
 (226 Baseline-Einträge in unberührten Dateien); die 257 danach sind Zeilenverschiebungen, die
 Baseline wurde bewusst nicht neu erzeugt. Ein Handcheck der Suspended-Seite mit den Augen steht
 noch aus; der E2E-Lauf ersetzt ihn nicht.
