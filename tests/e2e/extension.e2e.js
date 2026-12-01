@@ -408,7 +408,7 @@ describe('text from sessions and tabs', () => {
       const el = [...document.querySelectorAll('#historySessions .sessionLink')].find((link) => link.textContent.includes('Saved'));
       return el && { text: el.textContent, small: el.querySelectorAll('small').length, elements: el.children.length, probes: document.querySelectorAll('#probe').length };
     })()`));
-    expect(shown.text.slice(0, name.length + 4)).toBe(`${name} \u00a0 (`);
+    expect(shown.text.startsWith(`${name}\u00A0 (`)).toBe(true);
     expect(shown).toMatchObject({ small: 1, elements: 1, probes: 0 });
   });
 
