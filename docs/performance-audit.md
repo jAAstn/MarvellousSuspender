@@ -7,8 +7,9 @@
 >
 > **Nachtrag 01.12.2026:** zweiter vollständiger Durchgang über `src/js` und die Assets
 > (Abschnitte **H–M**). Baseline vor der Änderung: `npm test` 538/538 grün, 34 Dateien.
-> **Stand nach Welle 1 und H1 (01.12.2026):** `npm test` 577/577 grün, 40 Dateien; H2, H3, I2,
-> K3 und H1 umgesetzt, I3 in **N** gemessen.
+> **Stand nach Welle 1, H1 und H5 (01.12.2026):** `npm test` 589/589 grün, 42 Dateien; H2, H3,
+> H5 (innerhalb eines Kontexts), I2 und H1 umgesetzt, I3 in **N** gemessen. Der
+> kontextübergreifende Race aus H5 bleibt offen.
 > Die Abschnitte H–K sind Befunde aus diesem Durchgang; J ergänzt D, L listet Feature-Ideen,
 > M hält fest, was bewusst unverändert bleibt.
 
@@ -164,8 +165,8 @@ Cache-Hit-Pfad (der zweite Aufruf baut kein `Image` mehr) sowie `onerror`, Canva
 Fingerprint- und im Quell-Builder und den 5-Sekunden-Timeout der Fingerprint-Erzeugung.
 `tests/gsFavicon.defaults.test.js` prüft, dass die Default-Pfade 16 Fingerprints (8 Icons × 2)
 speichern und ein Default-Match abgelehnt wird; der Save-Guard ist im Fingerprint-Cache-Test
-für fehlende, nur normale und nur transparente Fingerprints abgedeckt. Der E2E-Favicon-Test baut
-seinen Datensatz ebenfalls über `buildFaviconMetaForCache()`.
+für fehlende, nur normale und nur transparente Fingerprints abgedeckt. Der E2E-Favicon-Test baut seinen Datensatz ebenfalls über
+`buildFaviconMetaForCache()`.
 
 **Risiko/Tests:** Der Version-Bump invalidiert vorhandene Cache-Einträge einmalig; das ist der
 dokumentierte Selbstheilungspfad, kein Migrationsschritt. Der Test prüft außerdem, dass ein
@@ -229,8 +230,8 @@ unverändert.
 
 ### H5. Tab-State: Read-Modify-Write pro Property, Write nicht abgewartet
 
-**Ort:** `tgs.js:961-967` (`setTabStatePropForTabId`), `985-1010` (`unsuspendTab`),
-`gsStorage.js:496-503` (`saveTabState`).
+**Ort:** `tgs.js:981-1007` (`updateTabState`/`setTabStatePropForTabId`), `1028-1067`
+(`unsuspendTab`), `gsStorage.js:496-503` (`saveTabState`).
 
 **Befund:** `saveTabState()` startet `saveStorage()` ohne `await` und ohne Rückgabe; der
 Aufrufer wartet also nur auf den Read, nicht auf den Write. `unsuspendTab()` macht drei solche
@@ -245,8 +246,25 @@ Suspended-Seite schreibt die Scroll-Position, während der Service Worker für d
 `unsuspendTab()` und im `loading`-Zweig von `handleUnsuspendedTabStateChanged()` nutzen.
 `saveTabState()` awaiten und die Promise zurückgeben.
 
-**Wirkung:** Halbierung der Session-IPC auf dem Unsuspend-Pfad, plus Determinismus.
+**Wirkung:** Drei Read-Modify-Write-Zyklen werden zu einem (ein Drittel der Session-Operationen
+auf dem Unsuspend-Pfad), plus Determinismus innerhalb eines Kontexts.
 **Risiko:** kritischer Pfad – Handcheck „Tab unsuspendieren, Scroll-Position prüfen“ nötig.
+
+**Status:** teilweise umgesetzt am 01.12.2026 (`tgs.js`, `gsStorage.js`). `saveTabState()` wartet den
+Session-Write ab und gibt seine Promise zurück; `tgs.updateTabState(tabId, patch)` macht einen
+Read und einen awaited Write; `setTabStatePropForTabId()` delegiert daran und behandelt den
+Legacy-Fehlerfall best-effort. `unsuspendTab()`
+schreibt Scroll-Position, History-URL und autoDiscardable in einem Patch statt in drei
+Read-Modify-Write-Zyklen, und der `loading`-Zweig nutzt denselben Helper. Das entfernt die
+verlierenden Writes innerhalb eines Kontexts; der ursprüngliche Defekt (b), der Race **zwischen**
+Kontexten, bleibt bestehen, weil es weiterhin kein kontextübergreifendes Lock gibt. H5 ist damit
+bewusst auf den innerhalb eines Kontexts lösbaren Teil (a) begrenzt. Ein abgelehnter State-Write
+wird geloggt und blockiert weder Unsuspendieren noch Suspendieren oder den `loading`-Pfad; der alte
+Property-Helper gibt dabei `null` zurück. Die Tests decken den ausstehenden Write, den
+Ablehnungsfall des Property-Helpers, des Unsuspend-Pfads und von `executeTabSuspension()` sowie
+Erfolg und Fehler beider `loading`-Zweige ab. Tests: `gsStorage.saveTabState`,
+`tgs.updateTabState` und `gsTabSuspendManager.execute` (die H5-Fälle waren vor der
+Implementierung rot). Der Handcheck steht aus.
 
 ### H6. `isBrowserInternalURL()` kompiliert pro Aufruf eine RegExp
 
@@ -554,17 +572,17 @@ der Messauflösung. Die 100-Dokument-Zeile ist eine Extrapolation, kein gemessen
 mit 100 Tabs. Die Zahlen stützen die Struktur-Aussagen, ersetzen aber kein Profiling der ganzen
 Extension: Netzwerk-/Disk-Latenz, Renderer-Start und Chrome-internes Caching sind nicht enthalten.
 
-**Verifikation (01.12.2026):** `npm test` 577/577 grün (40 Dateien), `npx grunt zip` baut
+**Verifikation (01.12.2026):** `npm test` 589/589 grün (42 Dateien), `npx grunt zip` baut
 `build/zip/tms-9.1.0.3.zip`. Der letzte E2E-Lauf in Chrome for Testing lädt die Extension und
 besteht 38 von 39 Tests, inklusive Suspendieren/Unsuspendieren der Suspended-Seite; der eine
 Fehler betrifft die Darstellung eines gespeicherten Session-Namens (`historyItems.js`; von
 dieser Welle nicht berührt und auf diesem Rechner rot, nicht gegen `HEAD` gegengeprüft). Dieser
 Lauf liegt vor der Umstellung auf `buildFaviconMetaForCache()`; nach der Umstellung wurde er auf
 ausdrücklichen Wunsch nicht erneut gestartet (kein `browser.js`, kein `chrome.exe`). `npm run lint`
-bleibt mit 125 Bestandsfehlern rot; die neuen Testdateien sowie `gsFavicon.js` und `health.js`
-sind mit `npx eslint` fehlerfrei (Warnungen aus dem Bestand bleiben). `tgs.js` behält seine fünf
-bereits vor dieser Welle vorhandenen Promise-Fehler an 153/1353/1926/1984. `npm run lint:ci`
-war schon vor dieser Welle rot
+bleibt mit 125 Bestandsfehlern rot; die neuen Testdateien sowie `gsFavicon.js`, `gsStorage.js` und
+`health.js` sind mit `npx eslint` fehlerfrei (Warnungen aus dem Bestand bleiben). `tgs.js` behält
+seine fünf bereits vor dieser Welle vorhandenen Promise-Fehler an 153/1380/1953/2011; die
+H5-Änderungen fügen dort keinen hinzu. `npm run lint:ci` war schon vor dieser Welle rot
 (226 Baseline-Einträge in unberührten Dateien); die 257 danach sind Zeilenverschiebungen, die
 Baseline wurde bewusst nicht neu erzeugt. Ein Handcheck der Suspended-Seite mit den Augen steht
 noch aus; der E2E-Lauf ersetzt ihn nicht.
@@ -579,7 +597,7 @@ noch aus; der E2E-Lauf ersetzt ihn nicht.
 | 2 | `suspended.js initTab()` auf einen `getSettings()`-Read | 🅄 | klein | mittel | **erledigt** |
 | 3 | **H2** Tab-State beim Seitenaufruf einmal lesen statt vier Mal | 🅄 | klein | hoch | **erledigt** |
 | 4 | **H3** Alarm-Sweep sequenzieren, per-Tab-Clear sparen | 🅄 | klein | hoch | **erledigt** |
-| 5 | **H5** Tab-State batchen und Writes awaiten | 🅄 | mittel | hoch | offen (neu) |
+| 5 | **H5** Tab-State batchen und Writes awaiten | 🅄 | mittel | hoch | **teilweise** (a erledigt; b offen) |
 | 6 | **H1** Favicon-Fingerprint im Cache statt Neu-Encode | 🅄 | klein–mittel | hoch | **erledigt** (01.12.2026); Messlauf **N** |
 | 7 | **I1** Snoozy-SVGs durch WebP ersetzen | 🅵 | klein | mittel | offen (neu) |
 | 8 | **I2** toten Update-Banner entfernen | 🅵 | klein | mittel | umgesetzt, Handcheck offen |
@@ -605,8 +623,9 @@ Verifikation in **N**.
   **Stand 01.12.2026:** H2, H3, K3 und I2 sind umgesetzt; offen sind H6 und I1.
   Je eine PR, jede mit einem Test nach AGENTS.md; I1 ist nutzersichtbar und braucht
   zusätzlich den Handcheck in Chrome.
-- **Welle 2 (Kernpfade):** H5, H1, J1. H5 und J1 brauchen Tests, die den heutigen
-  Property-Verlust bzw. den doppelten Snapshot reproduzieren. H1 ist gemessen (**N**).
+- **Welle 2 (Kernpfade):** H5, H1, J1. **Stand 01.12.2026:** H5 ist innerhalb eines Kontexts
+  umgesetzt (der kontextübergreifende Race bleibt offen), H1 ist umgesetzt, J1 ist offen und
+  braucht einen Test, der den doppelten Snapshot reproduziert.
 - **Welle 3 (Feinschliff):** H9, H4, H8, H7, I3, K4, K5. H9 und I3 brauchen einen Handcheck,
   H9 zusätzlich einen Test des „braucht Battery-Status“-Prädikats. I3 ist gemessen (**N**).
 - **Welle 4 (Refactor-Serie, eigene Issues):** I5 in den Stufen 1–5. Erst nach den Wellen 1–3

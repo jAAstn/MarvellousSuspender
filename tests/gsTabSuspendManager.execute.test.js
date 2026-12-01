@@ -144,6 +144,26 @@ describe('executeTabSuspension', () => {
     await expect(execute(makeTab(), GIVEN_SUSPENDED_URL)).resolves.toBe(true);
   });
 
+  it('navigates even when the initialise state write fails', async () => {
+    vi.spyOn(gsStorage, 'saveTabState').mockRejectedValue(new Error('session write failed'));
+    const warn = vi.spyOn(gsUtils, 'warning').mockImplementation(() => {});
+
+    await expect(execute(makeTab(), GIVEN_SUSPENDED_URL)).resolves.toBe(true);
+
+    expect(chrome.tabs.update).toHaveBeenCalledWith(
+      5,
+      { url: GIVEN_SUSPENDED_URL },
+      expect.any(Function),
+    );
+    expect(warn).toHaveBeenCalledWith(
+      5,
+      'tgs',
+      'setTabStatePropForTabId',
+      "Failed to persist tab state 'initialiseSuspendedTab'",
+      expect.any(Error),
+    );
+  });
+
   it('resolves false when chrome.tabs.update fails with lastError', async () => {
     chrome.tabs.update.mockImplementation((tabId, props, callback) => {
       chrome.runtime.lastError = { message: 'No tab with id: 5.' };

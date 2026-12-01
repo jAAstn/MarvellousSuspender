@@ -978,11 +978,34 @@ export const tgs = (function() {
     return ret;
   }
 
-  async function setTabStatePropForTabId(tabId, prop, value) {
+  async function updateTabState(tabId, patch) {
     const state = (await getTabStateForTabId(tabId)) || {};
-    state[prop] = value;
-    // gsUtils.log(tabId, 'tgs', 'setTabStatePropForTabId', state);
-    return gsStorage.saveTabState(tabId, state);
+    Object.assign(state, patch);
+    await gsStorage.saveTabState(tabId, state);
+    return state;
+  }
+
+  async function setTabStatePropForTabId(tabId, prop, value) {
+    try {
+      return await updateTabState(tabId, { [prop]: value });
+    }
+    catch (error) {
+      // Legacy callers (suspension, reload, discard) treat this write as fire-and-forget.
+      // Keep that user-visible behaviour now that saveTabState() can reject; callers that
+      // need the failure use updateTabState() directly.
+      gsUtils.warning(tabId, 'tgs', 'setTabStatePropForTabId', `Failed to persist tab state '${prop}'`, error);
+      return null;
+    }
+  }
+
+  async function tryUpdateTabState(tabId, patch, context) {
+    try {
+      return await updateTabState(tabId, patch);
+    }
+    catch (error) {
+      gsUtils.warning(tabId, 'tgs', context, 'Failed to save tab state; continuing', error);
+      return null;
+    }
   }
 
   async function getTabStateForTabId(tabId) {
@@ -1008,16 +1031,27 @@ export const tgs = (function() {
 
     const dontRestoreScrollPos = await gsStorage.getOption(gsStorage.IGNORE_SCROLL_POS);
     const scrollPosition = dontRestoreScrollPos ? 'top' : gsUtils.getSuspendedScrollPosition(tab.url);
-    await tgs.setTabStatePropForTabId(tab.id, tgs.STATE_SCROLL_POS, scrollPosition);
-
     const originalUrl = gsUtils.getOriginalUrl(tab.url);
+
+    // One read and one awaited write for all three properties. Each property used to
+    // read-modify-write the same session cell, so the three writes could also race each
+    // other (and the page context) on the same tab.
+    const statePatch = { [STATE_SCROLL_POS]: scrollPosition };
     if (originalUrl) {
       // Reloading chrome.tabs.update causes a history item for the suspended tab
       // to be made in the tab history. We clean this up on tab updated hook
-      await setTabStatePropForTabId(tab.id, tgs.STATE_HISTORY_URL_TO_REMOVE, tab.url);
+      statePatch[STATE_HISTORY_URL_TO_REMOVE] = tab.url;
       if (tab.autoDiscardable) {
-        await setTabStatePropForTabId(tab.id, tgs.STATE_SET_AUTODISCARDABLE, tab.url);
+        statePatch[STATE_SET_AUTODISCARDABLE] = tab.url;
       }
+    }
+    // A failed session write must not leave the tab suspended: the navigation below is
+    // the action the user asked for. The old fire-and-forget write could not reject here
+    // at all; now that it is awaited, keep the same user-visible outcome and log the
+    // persistence failure instead.
+    await tryUpdateTabState(tab.id, statePatch, 'unsuspendTab');
+
+    if (originalUrl) {
       // NOTE: Temporarily disable autoDiscardable, as there seems to be a bug
       // where discarded (and frozen?) suspended tabs will not unsuspend with
       // chrome.tabs.update if this is set to true. This gets unset again after tab
@@ -1075,7 +1109,7 @@ export const tgs = (function() {
       changeInfo.hasOwnProperty('status') &&
       changeInfo.status === 'loading'
     ) {
-      await setTabStatePropForTabId(tab.id, STATE_UNLOADED_URL, null);
+      await tryUpdateTabState(tab.id, { [STATE_UNLOADED_URL]: null }, 'handleUnsuspendedTabStateChanged');
     }
 
     // Check if tab has just been discarded
@@ -1256,7 +1290,11 @@ export const tgs = (function() {
     // For now, we'll keep the tab state save to session storage
     if (changeInfo.status && changeInfo.status === 'loading') {
       // gsUtils.log( tab.id, 'tgs', 'handleSuspendedTabStateChanged loading' );
-      await setTabStatePropForTabId( tab.id, tgs.STATE_INITIALISE_SUSPENDED_TAB, true );
+      await tryUpdateTabState(
+        tab.id,
+        { [STATE_INITIALISE_SUSPENDED_TAB]: true },
+        'handleSuspendedTabStateChanged',
+      );
       return;
     }
 
@@ -2404,6 +2442,7 @@ export const tgs = (function() {
     STATE_SCROLL_POS,
     getTabStatePropForTabId,
     setTabStatePropForTabId,
+    updateTabState,
 
     initialiseTabContentScript,
     rebuildContextMenu,
