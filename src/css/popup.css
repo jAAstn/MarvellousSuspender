@@ -132,7 +132,8 @@ a {
 }
 
 #popupContent {
-  padding: var(--space-1) 0;
+  //padding: var(--space-1) 0;
+  padding: 0px;
 }
 
 .group {
