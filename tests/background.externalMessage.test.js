@@ -29,6 +29,7 @@ beforeAll(async () => {
   vi.spyOn(gsUtils, 'error').mockImplementation(() => {});
   vi.spyOn(gsUtils, 'warning').mockImplementation(() => {});
   await import('../src/js/background.js');
+  gsUtils.enableWindowTypeCaching();
 });
 
 afterEach(() => {
@@ -41,6 +42,29 @@ async function askFromAnotherExtension(request) {
   await vi.waitFor(() => expect(sendResponse).toHaveBeenCalled());
   return sendResponse;
 }
+
+describe('background window cleanup', () => {
+  it('drops a cached app-window type when windows.onRemoved fires', async () => {
+    const originalGet = chrome.windows.get;
+    const windowsGet = vi.fn(async (windowId) => ({ id: windowId, type: 'app' }));
+    chrome.windows.get = windowsGet;
+    try {
+      expect(await gsUtils.isTabInAppWindow({ windowId: 77 })).toBe(true);
+      expect(await gsUtils.isTabInAppWindow({ windowId: 77 })).toBe(true);
+      expect(windowsGet).toHaveBeenCalledTimes(1);
+
+      windowsGet.mockResolvedValue({ id: 77, type: 'normal' });
+      chrome.windows.onRemoved._fire(77);
+      expect(await gsUtils.isTabInAppWindow({ windowId: 77 })).toBe(false);
+      expect(windowsGet).toHaveBeenCalledTimes(2);
+    }
+    finally {
+      if (originalGet === undefined) delete chrome.windows.get;
+      else chrome.windows.get = originalGet;
+      gsUtils.clearWindowTypeCache();
+    }
+  });
+});
 
 describe('suspend requests from other extensions', () => {
   it('queue the tab at the force level that applies the user\'s protections', async () => {

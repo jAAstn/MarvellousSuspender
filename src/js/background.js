@@ -783,6 +783,9 @@ import  { tgs }                   from './tgs.js';
 
   // Listeners must be part of the top-level evaluation of the service worker
   function addChromeListeners() {
+    // The app-window type cache is service-worker-only; page contexts have no onRemoved
+    // listener and must keep querying chrome.windows.get().
+    gsUtils.enableWindowTypeCaching();
     chrome.windows.onFocusChanged.addListener(async (windowId) => {
       tgs.refreshNeverSuspendGroupMenuItems();
       await tgs.handleWindowFocusChanged(windowId);
@@ -941,6 +944,7 @@ import  { tgs }                   from './tgs.js';
     });
     chrome.windows.onRemoved.addListener((windowId) => {
       gsUtils.log(windowId, 'background', 'window removed.');
+      gsUtils.clearWindowTypeCache(windowId);
       tgs.queueSessionTimer();
     });
   }

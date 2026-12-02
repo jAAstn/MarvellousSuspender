@@ -101,17 +101,11 @@ export const tgs = (function() {
   }
 
   async function isCurrentFocusedTab(tab) {
-    if (tab.windowId !== await gsStorage.getStorageJSON('session', 'gsCurrentFocusedWindowId')) {
+    const focusedWindowId = await gsStorage.getStorageJSON('session', 'gsCurrentFocusedWindowId');
+    if (tab.windowId !== focusedWindowId) {
       return false;
     }
-    var currentFocusedTabIdForWindow = (await getCurrentFocusedTabIdByWindowId())[tab.windowId];
-    if (currentFocusedTabIdForWindow) {
-      return tab.id === currentFocusedTabIdForWindow;
-    }
-    else {
-      // fallback on active flag
-      return tab.active;
-    }
+    return gsUtils.isTabFocusedInWindow(tab, focusedWindowId, await getCurrentFocusedTabIdByWindowId());
   }
 
   async function isCurrentActiveTab(tab) {
@@ -880,8 +874,12 @@ export const tgs = (function() {
 
   // options.clearExistingTimer: false only from resetAutoSuspendTimerForAllTabs(), which has
   // already swept every numeric alarm before it calls this. See that function for why the
-  // per-tab clear cannot stay there.
-  async function resetAutoSuspendTimerForTab(tab, { clearExistingTimer = true } = {}) {
+  // per-tab clear cannot stay there. `timerSnapshot` is the batch path's one read of the
+  // values that are identical for every tab; the single-tab path leaves it undefined.
+  async function resetAutoSuspendTimerForTab(tab, {
+    clearExistingTimer = true,
+    timerSnapshot,
+  } = {}) {
     if (clearExistingTimer) {
       await clearAutoSuspendTimerForTabId(tab.id);
     }
@@ -889,8 +887,8 @@ export const tgs = (function() {
     // The two lookups and the two checks are independent of each other; awaiting them
     // one by one made every timer reset pay four sequential IPC round trips.
     const [initialSuspendTime, charging] = await Promise.all([
-      gsStorage.getOption(gsStorage.SUSPEND_TIME),
-      isCharging(),
+      timerSnapshot ? timerSnapshot.suspendTime : gsStorage.getOption(gsStorage.SUSPEND_TIME),
+      timerSnapshot ? timerSnapshot.charging : isCharging(),
     ]);
     let suspendTime = initialSuspendTime;
     // A battery-specific timeout (#252) only kicks in when one is actually set and we
@@ -900,7 +898,9 @@ export const tgs = (function() {
     // required here; treating "unknown" as "unplugged" would apply the override while
     // still on AC.
     if (charging === false) {
-      const suspendTimeOnBattery = await gsStorage.getOption(gsStorage.SUSPEND_TIME_ON_BATTERY);
+      const suspendTimeOnBattery = timerSnapshot?.suspendTimeOnBattery !== undefined
+        ? timerSnapshot.suspendTimeOnBattery
+        : await gsStorage.getOption(gsStorage.SUSPEND_TIME_ON_BATTERY);
       if (suspendTimeOnBattery !== '') {
         suspendTime = suspendTimeOnBattery;
       }
@@ -908,7 +908,7 @@ export const tgs = (function() {
     // [FORK] per-URL custom timeout (Options → "Custom auto-suspend times") overrides the global one
     const [resolvedSuspend, isProtectedActive] = await Promise.all([
       gsCustomSuspend.resolveSuspendTime(tab.url, suspendTime),
-      gsUtils.isProtectedActiveTab(tab),
+      gsUtils.isProtectedActiveTab(tab, timerSnapshot),
     ]);
     suspendTime = resolvedSuspend.minutes;
     if (
@@ -958,15 +958,40 @@ export const tgs = (function() {
     }
 
     const tabs = await gsChrome.tabsQuery({});
-    // Bounded batches: each reset costs several storage reads and an alarm write, and
-    // a restored profile can have hundreds of tabs. Ten at a time keeps the settings
-    // reads and the alarm calls from queueing behind each other one tab at a time.
+    // These values are identical for every tab in the sweep. Read them once instead of
+    // once per tab (the old path paid two session reads for focus, one for charging and
+    // one for the battery timeout on each of hundreds of tabs). The focus snapshot is a
+    // moment in time, like the tab list itself; a focus change during the sweep is handled
+    // by the normal onActivated path.
+    const [suspendTime, suspendTimeOnBattery, charging, ignoreActiveTabs, focusedWindowId, focusedTabIdByWindow] =
+      await Promise.all([
+        gsStorage.getOption(gsStorage.SUSPEND_TIME),
+        gsStorage.getOption(gsStorage.SUSPEND_TIME_ON_BATTERY),
+        isCharging(),
+        gsStorage.getOption(gsStorage.IGNORE_ACTIVE_TABS),
+        gsStorage.getStorageJSON('session', 'gsCurrentFocusedWindowId'),
+        getCurrentFocusedTabIdByWindowId(),
+      ]);
+    const timerSnapshot = {
+      suspendTime,
+      suspendTimeOnBattery,
+      charging,
+      ignoreActiveTabs,
+      focusedWindowId,
+      focusedTabIdByWindow,
+    };
+    // Bounded batches: each reset costs an alarm write, and a restored profile can have
+    // hundreds of tabs. Ten at a time keeps the alarm calls from queueing behind each
+    // other one tab at a time.
     const normalTabs = tabs.filter((tab) => gsUtils.isNormalTab(tab));
     for (let i = 0; i < normalTabs.length; i += 10) {
       await Promise.allSettled(
         normalTabs
           .slice(i, i + 10)
-          .map((tab) => resetAutoSuspendTimerForTab(tab, { clearExistingTimer: false })),
+          .map((tab) => resetAutoSuspendTimerForTab(tab, {
+            clearExistingTimer: false,
+            timerSnapshot,
+          })),
       );
     }
   }

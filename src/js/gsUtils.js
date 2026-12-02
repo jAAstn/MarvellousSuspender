@@ -28,6 +28,19 @@ const LOCALISED_TAG_OR_NEWLINE = /<(\/?)\s*([a-z]+)(?:[\s/][^<>]*)?>|\n/gi;
 // forms are kept. Both maps are bounded: a hand-edited list cannot grow them forever.
 const _regexCache = new Map();
 const _splitListCache = new Map();
+// Browser-internal URLs are checked on every navigation/focus change. The scheme list is
+// fixed, so the default pattern is a module constant; the one custom suffix currently used
+// (`://extensions/shortcuts`) is compiled once per distinct suffix and kept in this small map.
+const BROWSER_INTERNAL_URL_DEFAULT_RE = /^(?:about|chrome|edge|opera|brave|vivaldi|browser|arc):/i;
+const _browserInternalUrlRegexCache = new Map();
+// A tab carries only a window id, so the app-window check used to cost one chrome.windows.get()
+// per candidate tab. Window types cannot change for a live window, and windows.onRemoved
+// clears the entry, so one lookup per window is enough for the worker's lifetime.
+const _windowTypeCache = new Map();
+let _windowTypeCacheGeneration = 0;
+// Only the service worker keeps this cache. Page contexts (options, backup, popup) must not:
+// they have no windows.onRemoved listener and would keep a removed window's type alive.
+let _windowTypeCacheEnabled = false;
 let _htmlEncodeEl = null;
 let _lastHashStr = null;
 let _lastHashMap = null;
@@ -569,9 +582,21 @@ export const gsUtils = {
    */
   isBrowserInternalURL(url, afterScheme) {
     const after = afterScheme ?? ':';
-    const ret   = Boolean((url ?? '').match(new RegExp(`^(about|chrome|edge|opera|brave|vivaldi|browser|arc)${after}`, 'i')));
-    // gsUtils.log('gsUtils', 'isBrowserSpecialURL', url, afterScheme, ret);
-    return ret;
+    let pattern = BROWSER_INTERNAL_URL_DEFAULT_RE;
+    if (after !== ':') {
+      pattern = _browserInternalUrlRegexCache.get(after);
+      if (pattern === undefined) {
+        try {
+          pattern = new RegExp(`^(?:about|chrome|edge|opera|brave|vivaldi|browser|arc)${after}`, 'i');
+        }
+        catch (e) {
+          pattern = null;
+        }
+        if (_browserInternalUrlRegexCache.size > 20) _browserInternalUrlRegexCache.clear();
+        _browserInternalUrlRegexCache.set(after, pattern);
+      }
+    }
+    return pattern?.test(url ?? '') ?? false;
   },
 
   /**
@@ -635,9 +660,24 @@ export const gsUtils = {
     return ignoreAudible && tab.audible;
   },
 
-  isProtectedActiveTab: async (tab) => {
-    const ignoreActiveTabs = await gsStorage.getOption(gsStorage.IGNORE_ACTIVE_TABS);
-    return ( await tgs.isCurrentFocusedTab(tab) || (ignoreActiveTabs && tab.active) );
+  // One definition of "this tab is the focused tab of its window", used by the normal
+  // protection check and by the batch timer snapshot.
+  isTabFocusedInWindow(tab, focusedWindowId, focusedTabIdByWindow) {
+    if (tab.windowId !== focusedWindowId) {
+      return false;
+    }
+    const focusedTabId = focusedTabIdByWindow[tab.windowId];
+    return focusedTabId ? tab.id === focusedTabId : !!tab.active;
+  },
+
+  isProtectedActiveTab: async (tab, focusSnapshot) => {
+    const ignoreActiveTabs = focusSnapshot?.ignoreActiveTabs !== undefined
+      ? focusSnapshot.ignoreActiveTabs
+      : await gsStorage.getOption(gsStorage.IGNORE_ACTIVE_TABS);
+    const isFocused = focusSnapshot?.focusedTabIdByWindow !== undefined
+      ? gsUtils.isTabFocusedInWindow(tab, focusSnapshot.focusedWindowId, focusSnapshot.focusedTabIdByWindow)
+      : await tgs.isCurrentFocusedTab(tab);
+    return ( isFocused || (ignoreActiveTabs && tab.active) );
   },
 
   // #154: covers both "Create Shortcut → Open as window" and an installed PWA
@@ -656,13 +696,37 @@ export const gsUtils = {
   // gap a Codex review round caught: disabling this option never re-armed a timer that
   // had already fired and been rejected while the tab was still protected.
   isTabInAppWindow: async (tab) => {
+    const cachedType = _windowTypeCacheEnabled ? _windowTypeCache.get(tab.windowId) : undefined;
+    if (cachedType !== undefined) {
+      return cachedType === 'app';
+    }
+    const generation = _windowTypeCacheGeneration;
     try {
       const win = await chrome.windows.get(tab.windowId);
+      // A window can close while chrome.windows.get() is in flight. Re-check the generation
+      // before caching so a late answer cannot resurrect a removed window's type.
+      if (_windowTypeCacheEnabled && generation === _windowTypeCacheGeneration && win && typeof win.type === 'string') {
+        _windowTypeCache.set(tab.windowId, win.type);
+      }
       return win.type === 'app';
     } catch (e) {
       // Window already closed/gone by the time this ran — not a real app window to protect.
+      // Do not cache the failure: the next check may see a live window.
       return false;
     }
+  },
+
+  enableWindowTypeCaching() {
+    _windowTypeCacheEnabled = true;
+  },
+
+  clearWindowTypeCache(windowId) {
+    _windowTypeCacheGeneration += 1;
+    if (windowId === undefined) {
+      _windowTypeCache.clear();
+      return;
+    }
+    _windowTypeCache.delete(windowId);
   },
 
   isProtectedAppWindowTab: async (tab) => {
