@@ -35,8 +35,8 @@ export const gsMessages = {
     gsMessages.sendMessageToContentScript( tabId, { tempWhitelist: false, }, gsMessages.WARNING, callback );
   },
 
-  sendRequestInfoToContentScript(tabId, callback) {
-    gsMessages.sendMessageToContentScript( tabId, { action: 'requestInfo', }, gsMessages.WARNING, callback );
+  sendRequestInfoToContentScript(tabId, callback, includeFavicon = false) {
+    gsMessages.sendMessageToContentScript( tabId, { action: 'requestInfo', includeFavicon, }, gsMessages.WARNING, callback );
   },
 
   sendMessageToContentScript: function(tabId, message, severity, callback) {

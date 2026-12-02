@@ -143,7 +143,16 @@ import  {
     }
   }
 
+  // The page owns the contrast flag of the icon it actually displays. Theme updates must
+  // not re-derive it from a cache/Chrome lookup: for a script-set data: icon the cache can
+  // still hold a different (e.g. dark) icon, which would invert the colourful one on screen.
+  let _faviconIsLowContrast = false;
+
   function setFaviconMeta(faviconMeta) {
+    // normalisedDataUrl is the opaque icon in the title bar. transparentDataUrl is the
+    // deliberately half-transparent tab-strip icon: the dimming marks a suspended tab
+    // at a glance and must stay, independently of the dark-mode contrast filter.
+    _faviconIsLowContrast = faviconMeta.isLowContrast === true;
     document.getElementById('gsTopBarImg').setAttribute('src', faviconMeta.normalisedDataUrl);
     document.getElementById('gsFavicon').setAttribute('href', faviconMeta.transparentDataUrl);
   }
@@ -170,9 +179,9 @@ import  {
     document.querySelector('.snoozyWrapper').classList.toggle('mascotLowContrast', isDark);
   }
 
-  function setTheme(theme, isLowContrastFavicon) {
+  function setTheme(theme) {
     gsUtils.setPageTheme(window, theme);
-    if (theme === 'dark' && isLowContrastFavicon) {
+    if (theme === 'dark' && _faviconIsLowContrast) {
       document.getElementById('faviconWrap').classList.add('faviconWrapLowContrast');
     } else {
       document.getElementById('faviconWrap').classList.remove('faviconWrapLowContrast');
@@ -353,10 +362,9 @@ import  {
     const previewUri = await previewUriPromise;
     await toggleImagePreviewVisibility( tab, previewMode, previewUri, );
 
-    // Set theme
+    // Set theme (setFaviconMeta() above stored this icon's contrast flag)
     const theme = options[gsStorage.THEME];
-    const isLowContrastFavicon = faviconMeta.isDark;
-    setTheme(theme, isLowContrastFavicon);
+    setTheme(theme);
 
     // Set url
     setUrl(originalUrl);
@@ -478,8 +486,8 @@ import  {
         break;
       }
       case 'updateTheme' : {
-        // { action: 'updateTheme', tab, theme, isLowContrastFavicon }
-        setTheme(request.theme, request.isLowContrastFavicon);
+        // { action: 'updateTheme', tab, theme } — keep the flag of the displayed icon
+        setTheme(request.theme);
         sendResponse();
         break;
       }

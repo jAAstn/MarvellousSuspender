@@ -9,7 +9,7 @@ export const gsFavicon = (() => {
   /**
    * @typedef { {
    * favIconUrl          : string,
-   * isDark              : boolean,
+   * isLowContrast       : boolean,
    * normalisedDataUrl   : string,
    * transparentDataUrl  : string,
    * fp?                 : string,
@@ -21,19 +21,25 @@ export const gsFavicon = (() => {
   // Bumped whenever buildFaviconMeta()'s output format/cost characteristics change in a
   // way that makes a previously-cached entry (persisted in IndexedDB, potentially long
   // before this version shipped) worth rebuilding rather than reusing as-is — e.g. the
-  // MAX_FAVICON_DIMENSION cap below, or the stored fingerprints added in version 3.
+  // MAX_FAVICON_DIMENSION cap below, the stored fingerprints added in version 3, the
+  // low-contrast classification corrected in version 4, or the suspended placeholder's own
+  // icon no longer being reused for the original page in version 5.
   // isFaviconMetaValid() treats a missing/older version as invalid, so
   // getFaviconMetaFromCache() falls through to the normal cache-miss path and rebuilds
   // (and re-saves) it with the current logic, self-healing existing profiles over time as
   // suspended tabs are naturally revisited. Version 3 also lets validation compare the
   // fingerprints stored on the row instead of decoding both data URLs on every hit.
-  const FAVICON_META_VERSION = 3;
+  // Version 4 rebuilds rows whose isLowContrast flag was computed by the old
+  // dark-pixel-majority rule, which inverted colourful favicons on dark themes.
+  // Version 5 rebuilds rows that may have been resolved from a suspended placeholder's
+  // own favicon (the icon of the page the tab showed before), which is not this page's.
+  const FAVICON_META_VERSION = 5;
 
   // const GOOGLE_S2_URL = 'https://www.google.com/s2/favicons?domain_url=';
   /** @type { FavIconMeta } */
   const FALLBACK_CHROME_FAVICON_META = {
     favIconUrl          : 'chrome://favicon/size/16@2x/fallbackChromeFaviconMeta',
-    isDark              : true,
+    isLowContrast       : true,
     normalisedDataUrl   : 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAYklEQVQ4T2NkoBAwIuuPior6j8O8xmXLljVgk8MwYNmyZdgMfcjAwLAAmyFEGfDv3z9FJiamA9gMIcoAkKsiIiIUsBlClAHofkf2JkED0DWDAnrUgOEfBsRkTpzpgBjN6GoA24V1Efr1zoAAAAAASUVORK5CYII=',
     transparentDataUrl  : 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAaUlEQVQ4T2NkoBAwIuuPioqqx2YeExPTwSVLlhzAJodhwLJlyxrRDWVkZPzIyMh4AZshRBnAxsY28ffv3wnYDCHKAJCrEhISBLAZQpQB6H5H9iZBA9A1gwJ61IDhHwbEZE6c6YAYzehqAAmQeBHM42eMAAAAAElFTkSuQmCC',
   };
@@ -206,8 +212,13 @@ export const gsFavicon = (() => {
       return _defaultChromeFaviconMeta;
     }
 
-    let   originalUrl   = tab.url ?? '';
-    const tabFavIconUrl = tab.favIconUrl ?? '';
+    let originalUrl = tab.url ?? '';
+    // A suspended placeholder's favIconUrl is its own rendered icon (<link id="gsFavicon">)
+    // or one left over from the page it replaced, never the original page's icon. Feeding it
+    // back into the lookup can display (and, through the root-hostname fallback, cache) the
+    // icon of the previously shown page under this url. Resolve a suspended tab from the
+    // cache and Chrome's favicon store by url only.
+    const tabFavIconUrl = gsUtils.isSuspendedTab(tab) ? '' : tab.favIconUrl ?? '';
 
     // First try to fetch from cache
     if (gsUtils.isSuspendedTab(tab)) {
@@ -447,15 +458,19 @@ export const gsFavicon = (() => {
 
           const origDataArray = imageData.data;
 
-          const fuzzy     = 0.1;
-          let   r         = 0;
-          let   g         = 0;
-          let   b         = 0;
-          let   a         = 0;
-          let   light     = 0;
-          let   dark      = 0;
-          let   maxAlpha  = 0;
-          let   maxRGB    = 0;
+          let r         = 0;
+          let g         = 0;
+          let b         = 0;
+          let a         = 0;
+          let visible   = 0;
+          let dark      = 0;
+          let colorful  = 0;
+          let maxAlpha  = 0;
+          // A colourful logo on a dark background is perfectly readable on the dark
+          // suspended page; inverting and greyscaling it turns it into the washed-out
+          // blob reported for rule34.xxx. Only a mostly dark AND effectively colourless
+          // icon is "low contrast" and gets the dark-theme invert filter.
+          const COLORFUL_CHROMA = 40;
 
           for (let x = 0; x < origDataArray.length; x += 4) {
             r = origDataArray[x];
@@ -464,10 +479,17 @@ export const gsFavicon = (() => {
             a = origDataArray[x + 3];
 
             const localMaxRgb = Math.max(Math.max(r, g), b);
-            if (localMaxRgb < 128 || a < 128) dark++;
-            else light++;
-            maxAlpha  = Math.max(a, maxAlpha);
-            maxRGB    = Math.max(localMaxRgb, maxRGB);
+            // Fully transparent pixels take the page background, so they say nothing
+            // about the icon's own contrast and must not vote as "dark" (that used to
+            // turn every light icon on a transparent background into an inverted one).
+            // Low but visible alpha still counts: the tab-strip icon is the same image
+            // at alpha 127, and the no-cache fallback reads exactly that url back.
+            if (a >= 16) {
+              visible++;
+              if (localMaxRgb < 128) dark++;
+              if (localMaxRgb - Math.min(r, g, b) >= COLORFUL_CHROMA) colorful++;
+            }
+            maxAlpha = Math.max(a, maxAlpha);
           }
 
           // safety check to make sure image is not completely transparent
@@ -475,8 +497,9 @@ export const gsFavicon = (() => {
             throw new Error(`Aborting favicon generation as image is completely transparent ${url}`);
           }
 
-          const darkLightDiff = (light - dark) / (canvas.width * canvas.height);
-          const isDark = darkLightDiff + fuzzy < 0;
+          const darkShare     = visible ? dark / visible : 0;
+          const colorfulShare = visible ? colorful / visible : 0;
+          const isLowContrast = darkShare >= 0.6 && colorfulShare < 0.1;
           const normaliserMultiple = 1 / (maxAlpha / 255);
 
           for (let x = 3; x < origDataArray.length; x += 4) {
@@ -485,6 +508,9 @@ export const gsFavicon = (() => {
           context.putImageData(imageData, 0, 0);
           const normalisedDataUrl = canvas.toDataURL('image/png');
 
+          // The half-alpha url is what suspended.html uses as the tab-strip icon;
+          // the dimming is deliberate, so a suspended tab is recognisable at a glance.
+          // Do not drop it when touching the contrast classification above.
           for (let x = 3; x < origDataArray.length; x += 4) {
             origDataArray[x] = Math.floor(origDataArray[x] * 0.5);
           }
@@ -494,7 +520,7 @@ export const gsFavicon = (() => {
           /** @type FavIconMeta */
           const faviconMeta = {
             favIconUrl: url,
-            isDark,
+            isLowContrast,
             normalisedDataUrl,
             transparentDataUrl,
             v: FAVICON_META_VERSION,

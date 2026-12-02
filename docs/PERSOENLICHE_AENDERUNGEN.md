@@ -110,25 +110,60 @@ bleibt ohne Suffix.
 
 ---
 
-## 3. Favicon-Durchreichung (data:-URL) – „mirrors ZeroRAM“
+## 3. Favicon-Durchreichung (data:-URL, inkl. http-Konvertierung) – „mirrors ZeroRAM“
 
-**Beschreibung:** Ein zur Laufzeit per Script injiziertes `data:`-Favicon geht sonst beim Suspend verloren
-(`gsFavicon` löst über den Chrome-Favicon-Cache neu auf und findet es nicht). Das Favicon wird jetzt als
-`favicon=<encodeURIComponent(dataUrl)>`-Hash-Parameter in der Suspended-URL mitgeführt.
+**Beschreibung:** Ein zur Laufzeit per Script injiziertes Favicon geht sonst beim Suspend verloren
+(`gsFavicon` löst über den Chrome-Favicon-Cache neu auf und findet es nicht). Das Content-Script liest
+deshalb beim Suspendieren das aktuell im DOM stehende Favicon und führt es als
+`favicon=<encodeURIComponent(dataUrl)>`-Hash-Parameter in der Suspended-URL mit. Auch ein normales
+`<link rel="icon" href="/favicon.ico">` wird erkannt: Das Content-Script lädt das Icon per `fetch`
+im Seitenkontext und kodiert es per `FileReader` als `data:`-URL; in den Hash gehen nur `data:`-URLs
+unter 16 KB.
 
-**Regeln (`gsCustomSuspend.isPassthroughFavicon()`):** nur `data:`-URLs, nur `< 16 384` Zeichen.
-`http(s)`-Favicons werden **nicht** angehängt (Chrome-Cache löst sie ohnehin auf).
+**Regeln (`gsFaviconHash.isPassthroughFavicon()`):** nur `data:`-URLs, nur `< 16 384` Zeichen.
+`http(s)`- und `blob:`-Favicons werden im Content-Script per `fetch` gelesen und als `data:`-URL mit
+den Originalbytes übernommen (kein Re-Encoding). Schlägt das fehl (CORS, Ladezeit, Übergröße), meldet die
+Antwort `pageHasFavicon: true`, und der Suspend-Flow verwendet bewusst **nicht** `tab.favIconUrl` als
+Ersatz — das kann noch das Icon der vorher gezeigten Seite sein. Stattdessen löst die Suspended-Seite
+das Icon über die Original-URL aus Cache/Chrome auf.
+
+Ist das Content-Script bei einer sehr früh ausgelösten Sperre noch nicht injiziert, injiziert der
+Suspend-Flow es nachträglich und fragt erneut. Die Antwort wird erst nach dem Icon-Fetch aus dem dann
+aktuellen DOM-Zustand gebaut, damit Formulareingaben oder Scrollen während des bis zu 1,5 s langen
+Fetches nicht verloren gehen. Bei mehreren Icon-Links gewinnt der letzte, dessen `media` zur Seite passt.
+Der Suspend-Flow prüft nach dem asynchronen Lesen außerdem Queue-Identität und Live-URL: Eine während
+des Fetches abgebrochene Sperre oder eine navigierte Seite wird nicht mehr gespeichert oder navigiert;
+das gilt auch für den frühen Loading-Tab-Pfad.
 
 **Hash-Reihenfolge ist kritisch:** `#ttl=…&pos=…&favicon=…&uri=…` – `uri=` muss **letzter** Parameter
 bleiben, weil `gsUtils.getHashVariable()` alles nach `uri=` unencoded als Original-URL liest.
 
 **Dateien:**
 - `gsUtils.generateSuspendedUrl(url, title, scrollPos, favIconUrl)` – 4. Parameter optional,
-  Einfügen über `gsCustomSuspend.buildFaviconHashParam()`.
+  Einfügen über `gsFaviconHash.buildFaviconHashParam()`.
 - Aufrufstellen mit `tab.favIconUrl`: `gsTabSuspendManager.js` (3×), `gsTabDiscardManager.js` (1×),
   `gsSession.js` (1×, `sessionTab.favIconUrl`).
+- `contentscript.js` – `getCurrentFaviconForReport()` liest das letzte `link[rel~="icon"]`, dessen
+  `media` passt, reicht `data:`-Icons direkt durch und konvertiert `http(s)`-Icons per
+  `fetch`/`FileReader` zu einer `data:`-URL.
+  Die `requestInfo`-Antwort enthält zusätzlich `pageHasFavicon`. `gsTabSuspendManager.js` bevorzugt
+  dieses Icon vor `tab.favIconUrl` und schreibt es auch in die gespeicherten Tab-Infos; so wird ein per
+  Script ausgetauschtes Icon auch erkannt, wenn Chrome die Tab-Eigenschaft noch nicht aktualisiert hat,
+  und Session-Restore/History bleiben konsistent. Hat die Seite ein Icon, das nicht in den Hash passt,
+  wird `tab.favIconUrl` bewusst nicht als Ersatz verwendet. Das Icon wird nur beim Suspendieren
+  abgefragt; normale Tab-Checks bleiben klein. Der E2E-Test prüft den `data:`-Icon-Hash, ein per Script
+  zur Laufzeit ausgetauschtes `data:`- und `http(s)`-Icon, eine normale `http(s)`-Seite und einen
+  Theme-Wechsel, bei dem ein abweichender Cache-Eintrag das angezeigte Icon nicht invertieren darf.
+- `gsFavicon.js` – `getFaviconMeta()` ignoriert `tab.favIconUrl` bei suspendierten Tabs: das ist das
+  eigene Platzhalter-Icon (oder ein Rest der vorher gezeigten Seite), nicht das der Original-URL.
+  `FAVICON_META_VERSION = 5` verwirft Cache-Zeilen, die so entstanden sein können.
 - `suspended.js` – `getPassthroughFaviconMeta(suspendedUrl)` baut via `gsFavicon.buildFaviconMeta()`
   das Meta; Fallback auf `gsFavicon.getFaviconMeta(tab)` (Upstream-Pfad) bei Fehler/Abwesenheit.
+  Das Meta-Feld `isLowContrast` (früher `isDark`) steuert nur den Dark-Mode-Invertfilter:
+  transparente Pixel zählen nicht mit, und farbige Icons werden nie invertiert. `setFaviconMeta()`
+  merkt sich den Wert des tatsächlich angezeigten Icons; `updateTheme` (sendet nur noch das Theme)
+  verwendet ihn. `gsUtils` löst beim Theme-Wechsel kein Favicon mehr neu auf, weil der Cache ein
+  anderes Icon enthalten kann als der `favicon=`-Hash.
 
 **Trade-off:** Suspended-URLs (und damit Session-Backups) werden bis zu 16 KB länger pro Tab.
 
@@ -361,16 +396,16 @@ Seit dem 27./28.10.2026 gibt es eine echte Suite statt Nur-Smoke-Test:
 - `vitest.config.mjs`: `environment: 'node'`, `tests/**/*.test.js`, Setup
   `tests/setup/chrome-stub.js`. Der Stub implementiert nur die APIs, die die Module beim Laden
   und in den Tests wirklich anfassen; alles andere bleibt absichtlich `undefined`.
-- **57 Dateien, 668 Tests, alle grün** (02.12.2026), Schwerpunkt: Suspended-URL-Format,
+- **60 Dateien, 711 Tests, alle grün** (02.12.2026), Schwerpunkt: Suspended-URL-Format,
   Whitelist-/Listen-Caches, Queue, Session-Restore, Suspension-Eligibility, Kontextmenü,
   Storage-Optionen, Hot-Path-Caches, Options-Suche, History-Filter, Auto-Suspend-Pause und
   Modulgraph-Helfer.
-- **E2E:** `tests/e2e/` (`npm run test:e2e`), 42 Tests in Chrome for Testing 157, nicht Teil
-  von `npm test`; zuletzt 42/42 grün inklusive Reload-Unsuspend, Platzhalter-History und
-  Custom-0-Popup.
-- **Lint:** `npm run lint:ci` grün mit 842 Baseline-Einträgen (Zeilenshifts durch den
+- **E2E:** `tests/e2e/` (`npm run test:e2e`), 48 Tests in Chrome for Testing 157, nicht Teil
+  von `npm test`; zuletzt 48/48 grün inklusive Reload-Unsuspend, Platzhalter-History,
+  Custom-0-Popup und der Favicon-Fälle.
+- **Lint:** `npm run lint:ci` grün mit 830 Baseline-Einträgen (Zeilenshifts durch den
   I5-Umbau; neuer Code wurde vor dem Re-Baseline bereinigt); der rohe `npm run lint` bleibt als
-  Upstream-Backlog rot (120 Errors/749 Warnungen).
+  Upstream-Backlog rot (116 Errors/741 Warnungen).
 
 ---
 
@@ -538,7 +573,7 @@ und [roadmap.md](roadmap.md) dokumentiert, nicht implementiert.
 
 ### 20.12 Verifikation
 
-`npm test` 668/668 (57 Dateien), `npm run lint:ci` grün (842 Baseline-Einträge),
-`npx grunt zip` baut `build/zip/tms-9.1.0.4.zip` (1.807.455 B). E2E 42/42 aus dem letzten
+`npm test` 711/711 (60 Dateien), `npm run lint:ci` grün (830 Baseline-Einträge),
+`npx grunt zip` baut `build/zip/tms-9.1.0.4.zip` (1.812.916 B). E2E 48/48 aus dem letzten
 Lauf; die neuen UI-Punkte (Options-Suche, History-Filter, Pause, Deep-Links, WebP/CSS) sind
 noch nicht im Unpacked-Profil handgeprüft.

@@ -47,6 +47,52 @@ async function openPage(name = 'page.html') {
   return tab;
 }
 
+async function setStoredTheme(theme) {
+  await cdp.evaluate(worker, `(async () => {
+    const { gsSettings = {} } = await chrome.storage.local.get(['gsSettings']);
+    await chrome.storage.local.set({ gsSettings: { ...gsSettings, gsTheme: ${JSON.stringify(theme)} } });
+  })()`);
+}
+
+// The real theme-change path: the options page saves the setting and asks the extension
+// to update the open suspended tabs. A bare storage write does not send that message.
+async function applyThemeFromOptionsPage(sender, theme) {
+  await cdp.evaluate(sender.sessionId, `(async () => {
+    const { gsStorage } = await import('/js/gsStorage.js');
+    const { gsUtils } = await import('/js/gsUtils.js');
+    const settings = await gsStorage.getSettings();
+    const oldTheme = settings.gsTheme;
+    settings.gsTheme = ${JSON.stringify(theme)};
+    await gsStorage.saveSettings(settings);
+    gsUtils.performPostSaveUpdates(
+      ['gsTheme'],
+      { gsTheme: oldTheme },
+      { gsTheme: ${JSON.stringify(theme)} },
+    );
+  })()`);
+}
+
+// Runs one case with the explicit dark theme the low-contrast filter is for, then puts
+// the profile back however it was.
+async function withDarkTheme(run) {
+  const original = await cdp.evaluate(worker, `(async () => {
+    const result = await chrome.storage.local.get(['gsSettings']);
+    return result.gsSettings ?? null;
+  })()`);
+  await setStoredTheme('dark');
+  try {
+    await run();
+  }
+  finally {
+    if (original === null) {
+      await cdp.evaluate(worker, "chrome.storage.local.remove('gsSettings')");
+    }
+    else {
+      await cdp.evaluate(worker, `chrome.storage.local.set({ gsSettings: ${JSON.stringify(original)} })`);
+    }
+  }
+}
+
 // An extension page, once chrome.* is there for it to use.
 async function openExtensionPage(name, options) {
   const tab = await openTab(`${base}${name}`, options);
@@ -77,6 +123,45 @@ const SETTLED_FRAME = `new Promise((resolve) => {
 // is going through takes well under a second. On CI, about one run in ten, the only one
 // asked never left the page, and the case timed out before its click.
 const NAVIGATION_RETRY = 3000;
+
+// Reads the two rendered favicon copies, as the user sees them: the title-bar image is
+// opaque (alpha 255), the tab-strip image is deliberately half-transparent (alpha 127).
+const FAVICON_PROBE = `(async () => {
+  const sample = (src) => new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => {
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const context = canvas.getContext('2d');
+      context.drawImage(image, 0, 0);
+      const data = context.getImageData(0, 0, canvas.width, canvas.height).data;
+      let max = 0;
+      let hasGreen = false;
+      let hasWhite = false;
+      for (let i = 0; i < data.length; i += 4) {
+        max = Math.max(max, data[i + 3]);
+        if (data[i + 3] > 0 && data[i] === 51 && data[i + 1] === 102 && data[i + 2] === 51) hasGreen = true;
+        if (data[i + 3] > 0 && data[i] > 240 && data[i + 1] > 240 && data[i + 2] > 240) hasWhite = true;
+      }
+      resolve({ max, hasGreen, hasWhite });
+    };
+    image.onerror = () => reject(new Error('favicon did not load: ' + src));
+    image.src = src;
+  });
+  const title = await sample(document.getElementById('gsTopBarImg').src);
+  const tab = await sample(document.getElementById('gsFavicon').href);
+  return {
+    filter: getComputedStyle(document.getElementById('faviconWrap')).filter,
+    titleAlpha: title.max,
+    tabAlpha: tab.max,
+    titleHasGreen: title.hasGreen,
+    titleHasWhite: title.hasWhite,
+  };
+})()`;
+
+// The green icon the script-favicon fixture swaps in.
+const SWAPPED_FAVICON = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mMwTjP+DwADaAHMsvO7aQAAAABJRU5ErkJggg==';
 
 // Sends the tab of a web page to a placeholder url, the way any page can, and waits for
 // the placeholder to be ready for a click.
@@ -231,6 +316,164 @@ describe('suspending and unsuspending', () => {
     await cdp.click(sessionId, '#suspendedMsg');
     await cdp.waitForUrl(tab.targetId, 'the tab to be unsuspended', (url) => url === server.url('page.html'));
 
+  });
+
+  it.each([
+    ['colorful-favicon.html', 'none'],
+    ['black-favicon.html', 'invert(1)'],
+  ])('keeps the tab-strip icon dimmed and applies the dark-mode filter only when appropriate (%s)', async (fixture, expectedFilter) => {
+    // The user-visible requirement: a suspended tab keeps its half-transparent tab-strip
+    // icon at a glance. The dark-theme low-contrast filter belongs to the title-bar copy
+    // only, and must spare a colourful icon (the reported rule34.xxx case).
+    await withDarkTheme(async () => {
+      const tab = await openPage(fixture);
+      const sender = await openExtensionPage('about.html', { background: true });
+      await cdp.activate(tab);
+      await cdp.evaluate(sender.sessionId, 'chrome.runtime.sendMessage({ action: "suspendOne" }).then(() => true)');
+
+      const suspended = await cdp.waitForUrl(tab.targetId, `${fixture} to be suspended`, isPlaceholder);
+      // The content script's current data favicon is what the placeholder must use,
+      // rather than relying on Chrome's favicon cache for this fixture URL.
+      expect(suspended).toContain('favicon=');
+
+      const sessionId = await cdp.attach(tab.targetId);
+      await waitFor('the placeholder to be ready', () => cdp.evaluate(sessionId, PLACEHOLDER_READY));
+      const result = await cdp.evaluate(sessionId, FAVICON_PROBE);
+
+      expect(result.filter).toContain(expectedFilter);
+      // Opaque title-bar copy, deliberately half-transparent tab-strip copy.
+      expect(result.titleAlpha).toBe(255);
+      expect(result.tabAlpha).toBe(127);
+    });
+  });
+
+  it('reads an http(s) favicon from the page itself into the suspended url', async () => {
+    // The reported rule34.xxx case: <link rel="icon" href="/favicon.ico"> with no data:
+    // icon. The content script must read the page's own icon instead of passing along
+    // whatever icon tab.favIconUrl still holds from the page shown before.
+    await withDarkTheme(async () => {
+      const tab = await openPage('http-favicon.html');
+      const sender = await openExtensionPage('about.html', { background: true });
+      await cdp.activate(tab);
+      await cdp.evaluate(sender.sessionId, 'chrome.runtime.sendMessage({ action: "suspendOne" }).then(() => true)');
+
+      const suspended = await cdp.waitForUrl(tab.targetId, 'http-favicon.html to be suspended', isPlaceholder);
+      const favicon = suspended.match(/[&]favicon=([^&]*)/);
+      expect(favicon).toBeTruthy();
+      expect(decodeURIComponent(favicon[1])).toMatch(/^data:image\/png;base64,/);
+
+      const sessionId = await cdp.attach(tab.targetId);
+      await waitFor('the placeholder to be ready', () => cdp.evaluate(sessionId, PLACEHOLDER_READY));
+      const result = await cdp.evaluate(sessionId, FAVICON_PROBE);
+
+      expect(result.filter).toContain('none');
+      expect(result.titleAlpha).toBe(255);
+      expect(result.tabAlpha).toBe(127);
+      // The fixture icon, not the default fallback (green corner and white centre).
+      expect(result.titleHasGreen).toBe(true);
+      expect(result.titleHasWhite).toBe(true);
+    });
+  });
+
+  it('uses an http(s) favicon a page script swapped in at suspension time', async () => {
+    await withDarkTheme(async () => {
+      const tab = await openPage('script-http-favicon.html');
+      await waitFor('the page script to swap the favicon', () => cdp.evaluate(
+        tab.sessionId,
+        'document.documentElement.dataset.favicon === \'swapped-http\'',
+      ));
+      const sender = await openExtensionPage('about.html', { background: true });
+      await cdp.activate(tab);
+      await cdp.evaluate(sender.sessionId, 'chrome.runtime.sendMessage({ action: "suspendOne" }).then(() => true)');
+
+      const suspended = await cdp.waitForUrl(tab.targetId, 'the script http fixture to be suspended', isPlaceholder);
+      const favicon = suspended.match(/[&]favicon=([^&]*)/);
+      expect(favicon).toBeTruthy();
+      expect(decodeURIComponent(favicon[1])).toMatch(/^data:image\/png;base64,/);
+
+      const sessionId = await cdp.attach(tab.targetId);
+      await waitFor('the placeholder to be ready', () => cdp.evaluate(sessionId, PLACEHOLDER_READY));
+      const result = await cdp.evaluate(sessionId, FAVICON_PROBE);
+      expect(result.filter).toContain('none');
+      expect(result.titleAlpha).toBe(255);
+      expect(result.tabAlpha).toBe(127);
+      // The http fixture icon, not the black icon the script replaced.
+      expect(result.titleHasGreen).toBe(true);
+      expect(result.titleHasWhite).toBe(true);
+    });
+  });
+
+  it('uses the favicon a page script swapped in at suspension time', async () => {
+    await withDarkTheme(async () => {
+      const tab = await openPage('script-favicon.html');
+      await waitFor('the page script to swap the favicon', () => cdp.evaluate(
+        tab.sessionId,
+        'document.documentElement.dataset.favicon === \'swapped\'',
+      ));
+      const sender = await openExtensionPage('about.html', { background: true });
+      await cdp.activate(tab);
+      await cdp.evaluate(sender.sessionId, 'chrome.runtime.sendMessage({ action: "suspendOne" }).then(() => true)');
+
+      const suspended = await cdp.waitForUrl(tab.targetId, 'the script fixture to be suspended', isPlaceholder);
+      const favicon = suspended.match(/[&]favicon=([^&]*)/);
+      expect(favicon).toBeTruthy();
+      expect(decodeURIComponent(favicon[1])).toBe(SWAPPED_FAVICON);
+
+      const sessionId = await cdp.attach(tab.targetId);
+      await waitFor('the placeholder to be ready', () => cdp.evaluate(sessionId, PLACEHOLDER_READY));
+      const result = await cdp.evaluate(sessionId, FAVICON_PROBE);
+      expect(result.filter).toContain('none');
+      expect(result.titleAlpha).toBe(255);
+      expect(result.tabAlpha).toBe(127);
+    });
+  });
+
+  it('keeps the colourful favicon unfiltered across a theme change even when the cache disagrees', async () => {
+    // The page must keep the contrast flag of the icon it actually displays. If a theme
+    // update re-derives it from the cache, a stale black row can invert the colourful
+    // icon on screen — the same bug, reachable by changing the theme while suspended.
+    await withDarkTheme(async () => {
+      const pageUrl = server.url('colorful-favicon.html?theme-switch');
+      const tab = await openPage('colorful-favicon.html?theme-switch');
+      const sender = await openExtensionPage('about.html', { background: true });
+      await cdp.activate(tab);
+      await cdp.evaluate(sender.sessionId, 'chrome.runtime.sendMessage({ action: "suspendOne" }).then(() => true)');
+
+      const suspended = await cdp.waitForUrl(tab.targetId, 'the theme-switch fixture to be suspended', isPlaceholder);
+      expect(suspended).toContain('favicon=');
+
+      const sessionId = await cdp.attach(tab.targetId);
+      await waitFor('the placeholder to be ready', () => cdp.evaluate(sessionId, PLACEHOLDER_READY));
+      const before = await cdp.evaluate(sessionId, FAVICON_PROBE);
+      expect(before.filter).toContain('none');
+      expect(before.tabAlpha).toBe(127);
+
+      // Seed the cache for this unique url with a black icon, as a stale Chrome/cache row
+      // would look after a script had replaced the page favicon.
+      const seeded = await cdp.evaluate(sender.sessionId, `(async () => {
+        const { gsFavicon } = await import('/js/gsFavicon.js');
+        const { gsIndexedDb } = await import('/js/gsIndexedDb.js');
+        const canvas = document.createElement('canvas');
+        canvas.width = canvas.height = 16;
+        const context = canvas.getContext('2d');
+        context.fillStyle = '#000000';
+        context.fillRect(0, 0, 16, 16);
+        const meta = await gsFavicon.buildFaviconMetaForCache(canvas.toDataURL('image/png'));
+        await gsIndexedDb.addFaviconMeta(${JSON.stringify(pageUrl)}, meta);
+        return meta.isLowContrast;
+      })()`);
+      expect(seeded).toBe(true);
+
+      await applyThemeFromOptionsPage(sender, 'light');
+      await waitFor('the light theme to apply', () => cdp.evaluate(sessionId, '!document.body.classList.contains(\'dark\')'));
+      await applyThemeFromOptionsPage(sender, 'dark');
+      await waitFor('the dark theme to apply again', () => cdp.evaluate(sessionId, 'document.body.classList.contains(\'dark\')'));
+
+      const after = await cdp.evaluate(sessionId, FAVICON_PROBE);
+      expect(after.filter).toContain('none');
+      expect(after.titleAlpha).toBe(255);
+      expect(after.tabAlpha).toBe(127);
+    });
   });
 
   it('unsuspends on reload and proves the placeholder visit existed', async () => {

@@ -15,8 +15,9 @@ export const JOB_TIMEOUT = 60 * 1000;
 export const CANCELLED = 'Queued tab job cancelled externally';
 
 // What gsUtils.generateSuspendedUrl() builds for a tab.
-export function suspendedUrlOf(url, title, scrollPos) {
-  return `chrome-extension://${EXTENSION_ID}/suspended.html#ttl=${title}&pos=${scrollPos}&uri=${url}`;
+export function suspendedUrlOf(url, title, scrollPos, favIconUrl) {
+  const favicon = favIconUrl ? `&favicon=${encodeURIComponent(favIconUrl)}` : '';
+  return `chrome-extension://${EXTENSION_ID}/suspended.html#ttl=${title}&pos=${scrollPos}${favicon}&uri=${url}`;
 }
 
 // Fakes the timers the flow sets and the clock it reads, and leaves setImmediate real:
@@ -42,13 +43,22 @@ export function makeTab(overrides = {}) {
   };
 }
 
+// The tab the flow's live read should see. queueAndRun() sets it to the tab under test;
+// a case that models a navigation sets it explicitly with setLiveTab().
+let liveTab = null;
+
+export function setLiveTab(tab) {
+  liveTab = tab;
+}
+
 // Installs, on globalThis.chrome, the calls the flow makes, in the callback or promise
 // form the source uses, each answering what a healthy browser would.
 export function installSuspensionFakes() {
+  liveTab = null;
   chrome.tabGroups.get = vi.fn((groupId, callback) => callback({ id: groupId, color: 'blue', title: 'Work' }));
   chrome.windows.get = vi.fn(async () => ({ id: 1, type: 'normal' }));
   chrome.alarms.clear = vi.fn(async () => true);
-  chrome.tabs.get = vi.fn((tabId, callback) => callback(makeTab({ id: tabId })));
+  chrome.tabs.get = vi.fn((tabId, callback) => callback(liveTab ? { ...liveTab, id: tabId } : makeTab({ id: tabId })));
   chrome.tabs.update = vi.fn((tabId, props, callback) => callback({ id: tabId, ...props }));
   // gsMessages calls sendMessage with four arguments, and with three when the first call
   // throws: the callback is the last argument either way.
@@ -93,6 +103,7 @@ export async function setOptions(gsStorage, options) {
 
 // Queues the tab and lets the queue hand it to the executor.
 export async function queueAndRun(manager, tab, forceLevel) {
+  liveTab = tab;
   const outcome = track(manager.queueTabForSuspensionAsPromise(tab, forceLevel));
   await flush();
   await advance(QUEUE_CHECK_INTERVAL);

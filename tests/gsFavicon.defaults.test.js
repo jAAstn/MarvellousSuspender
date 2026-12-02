@@ -73,10 +73,10 @@ afterAll(() => {
 function faviconMeta(overrides = {}) {
   return {
     favIconUrl: 'https://example.com/favicon.ico',
-    isDark: false,
+    isLowContrast: false,
     normalisedDataUrl: 'data:image/png;base64,normalised',
     transparentDataUrl: 'data:image/png;base64,transparent',
-    v: 3,
+    v: 5,
     fp: 'data:image/png;base64,page-normalised',
     fpTransparent: 'data:image/png;base64,page-transparent',
     ...overrides,

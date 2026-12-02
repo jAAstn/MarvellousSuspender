@@ -130,6 +130,10 @@ export const gsTabSuspendManager = (function() {
   }
 
   async function performSuspension(tab, executionProps, resolve, reject, requeue,) {
+    // The page is read asynchronously (the favicon fetch alone can take 1.5 s), and the
+    // queue can drop this job during any of those awaits. Checking the job identity is
+    // cheap and covers both the cancelled-job and the dropped-old-queue case.
+    const isJobStillCurrent = () => getQueuedTabDetails(tab)?.executionProps === executionProps;
     if (executionProps.refetchTab || gsUtils.isSuspendedTab(tab)) {
       gsUtils.log(tab.id, QUEUE_ID, 'Tab refetch required. Getting updated tab..');
       const _tab = await gsChrome.tabsGet(tab.id);
@@ -167,15 +171,33 @@ export const gsTabSuspendManager = (function() {
     let screenCaptureMode = initialScreenCaptureMode;
     if (tab.status === 'loading') {
       const savedTabInfo = await gsIndexedDb.fetchTabInfo(tab.url);
+      if (!isJobStillCurrent()) {
+        gsUtils.log(tab.id, QUEUE_ID, 'Suspension cancelled while reading saved tab info. Ignoring.');
+        resolve(false);
+        return;
+      }
       if (screenCaptureMode === '0' && savedTabInfo) {
+        // fetchTabInfo() above awaits; do not suspend a tab that has navigated away from
+        // the url the saved info belongs to in the meantime.
+        const liveTab = await gsChrome.tabsGet(tab.id);
+        if (!liveTab || liveTab.url !== tab.url) {
+          gsUtils.log(tab.id, QUEUE_ID, 'Tab navigated while reading saved tab info. Ignoring.');
+          resolve(false);
+          return;
+        }
+        if (!isJobStillCurrent()) {
+          gsUtils.log(tab.id, QUEUE_ID, 'Suspension cancelled while reading the live tab. Ignoring.');
+          resolve(false);
+          return;
+        }
         const suspendedUrl = gsUtils.generateSuspendedUrl(
           tab.url,
           savedTabInfo.title,
           0,
-          tab.favIconUrl, // [FORK]
+          savedTabInfo.favIconUrl, // [FORK] saved for this url; tab.favIconUrl may still be the previous page's
         );
         gsUtils.log(tab.id, QUEUE_ID, 'Interrupting tab loading to resuspend tab');
-        const success = await executeTabSuspension(tab, suspendedUrl);
+        const success = await executeTabSuspension(tab, suspendedUrl, isJobStillCurrent);
         resolve(success);
       }
       else {
@@ -208,17 +230,53 @@ export const gsTabSuspendManager = (function() {
     // Pre-captures are keyed on the url the tab really has, not the timestamped one below
     executionProps.precaptureUrl = tab.url;
 
+    // Reading the page (including a possible 1.5 s favicon fetch) awaits: check that the
+    // job is still the queue's current one before saving tab info or navigating it. An
+    // unqueued job's promise is already rejected; without this it would still suspend.
+    if (!isJobStillCurrent()) {
+      gsUtils.log(tab.id, QUEUE_ID, 'Suspension cancelled while reading the page state. Ignoring.');
+      resolve(false);
+      return;
+    }
+    // A navigation during the read would let the on-demand injection read the new page
+    // and suspend it under the old page's url. The capture paths already re-check the live
+    // tab after their own await; only the capture-off path needs it here.
+    if (screenCaptureMode === '0') {
+      const liveTab = await gsChrome.tabsGet(tab.id);
+      if (!liveTab || liveTab.url !== executionProps.precaptureUrl) {
+        gsUtils.log(tab.id, QUEUE_ID, 'Tab navigated while reading its state. Ignoring.');
+        resolve(false);
+        return;
+      }
+      if (!isJobStillCurrent()) {
+        gsUtils.log(tab.id, QUEUE_ID, 'Suspension cancelled while reading the live tab. Ignoring.');
+        resolve(false);
+        return;
+      }
+    }
+
     // Temporarily change tab.url to append youtube timestamp
     const timestampedUrl = await generateUrlWithYouTubeTimestamp(tab);
     // NOTE: This does not actually change the tab url, just the current tab object
     tab.url = timestampedUrl;
+
+    // [FORK] Prefer the icon the page currently has in its DOM: a script can replace the
+    // favicon without the tab object having caught up yet, and the page may carry an icon
+    // that is not in Chrome's favicon cache under this url. When the page declares an icon
+    // the content script could not carry (an http(s) icon it could not read, or one over
+    // the hash cap), tab.favIconUrl must not be used instead: it can still hold the icon
+    // of the page this tab showed before. Resolve the icon from the page url in that case.
+    // The saved tab info (session restore/history) stays in agreement with the url.
+    const pageHasOwnFavicon = tabInfo.pageHasFavicon === true;
+    const favIconUrl = tabInfo.favIconUrl ?? (pageHasOwnFavicon ? undefined : tab.favIconUrl);
+    tab.favIconUrl = favIconUrl;
     await saveSuspendData(tab);
 
-    const suspendedUrl = gsUtils.generateSuspendedUrl(tab.url, tab.title, tabInfo.scrollPos, tab.favIconUrl /* [FORK] */);
+    const suspendedUrl = gsUtils.generateSuspendedUrl(tab.url, tab.title, tabInfo.scrollPos, favIconUrl /* [FORK] */);
     executionProps.suspendedUrl = suspendedUrl;
 
     if (screenCaptureMode === '0') {
-      const success = await executeTabSuspension(tab, suspendedUrl);
+      const success = await executeTabSuspension(tab, suspendedUrl, isJobStillCurrent);
       resolve(success);
       return;
     }
@@ -569,17 +627,71 @@ export const gsTabSuspendManager = (function() {
     return true;
   }
 
-  function getContentScriptTabInfo(tab) {
-    return new Promise(resolve => {
-      gsMessages.sendRequestInfoToContentScript(tab.id, (error, tabInfo) => {
-        // TODO: Should we wait here for the tab to load? Doesn't seem to matter..
-        if (error) {
-          gsUtils.warning(tab.id, QUEUE_ID, 'Failed to get content script info', error,);
-          // continue here but will lose information about scroll position,
-          // temp whitelist, and form input
-        }
+  // The content script is injected by the tab-responsiveness check a moment after a page
+  // loads, so a tab suspended before that would answer nothing and fall back to
+  // tab.favIconUrl -- which can still be the previous page's icon. Inject it on demand,
+  // initialise it, then ask once more.
+  function injectContentScriptForSuspension(tab) {
+    return new Promise((resolve) => {
+      let settled = false;
+      const finish = (tabInfo) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timeout);
         resolve(tabInfo);
+      };
+      // executeScript can fail to trigger its callback (the same Chrome bug the tab check
+      // manager guards against); never let it hold the suspension queue open.
+      const timeout = setTimeout(() => finish(undefined), 5000);
+      gsMessages.executeScriptOnTab(tab.id, 'js/contentscript.js', (error) => {
+        if (error) {
+          finish(undefined);
+          return;
+        }
+        tgs.initialiseTabContentScript(tab)
+          .then(() => {
+            gsMessages.sendRequestInfoToContentScript(tab.id, (requestError, tabInfo) => {
+              finish(requestError ? undefined : tabInfo);
+            }, true);
+            return undefined;
+          })
+          .catch(() => finish(undefined));
       });
+    });
+  }
+
+  function getContentScriptTabInfo(tab) {
+    return new Promise((resolve) => {
+      // Only the suspension path needs the page's current favicon; ordinary tab checks
+      // ask for requestInfo much more often and must not carry a potential 16 KB icon.
+      gsMessages.sendRequestInfoToContentScript(tab.id, (error, tabInfo) => {
+        if (!error) {
+          resolve(tabInfo);
+          return;
+        }
+        // TODO: Should we wait here for the tab to load? Doesn't seem to matter..
+        gsUtils.log(tab.id, 'getContentScriptTabInfo failed. This is usually due to the page not being fully initialised.', error);
+        // The fallback loses scroll position, temp whitelist and form input; the caller
+        // still gets a usable (unknown) status and the suspension can proceed.
+        const fallback = () => {
+          gsUtils.warning(tab.id, QUEUE_ID, 'Failed to get content script info', error,);
+          resolve(tabInfo);
+          return undefined;
+        };
+        // Defer out of the sendMessage callback: chrome.runtime.lastError still names the
+        // failed message while that callback runs, and a nested executeScript would see it
+        // and be treated as failed too. A microtask runs after the callback has returned.
+        Promise.resolve()
+          .then(() => injectContentScriptForSuspension(tab))
+          .then((injectedTabInfo) => {
+            if (injectedTabInfo) {
+              resolve(injectedTabInfo);
+              return undefined;
+            }
+            return fallback();
+          })
+          .catch(fallback);
+      }, true);
     });
   }
 

@@ -48,6 +48,25 @@ describe('gsUtils.generateSuspendedUrl', () => {
     const url = gsUtils.generateSuspendedUrl('https://example.com/', 'Example');
     expect(gsUtils.getHashVariable('pos', url)).toBe('0');
   });
+
+  it('carries a data: favicon before uri= and recovers it', () => {
+    const favicon = 'data:image/png;base64,iVBORw0KGgo=';
+    const url = gsUtils.generateSuspendedUrl('https://example.com/?a=1&b=2', 'Tom & Jerry', 0, favicon);
+
+    expect(url).toBe(
+      `${OWN_PREFIX}#ttl=Tom%20%26%20Jerry&pos=0&favicon=${encodeURIComponent(favicon)}&uri=https://example.com/?a=1&b=2`,
+    );
+    expect(gsUtils.getFaviconFromSuspendedUrl(url)).toBe(favicon);
+    expect(gsUtils.getOriginalUrl(url)).toBe('https://example.com/?a=1&b=2');
+  });
+
+  it('does not carry a non-data favicon or one that is too large', () => {
+    const httpUrl = gsUtils.generateSuspendedUrl('https://example.com/', 'T', 0, 'https://example.com/favicon.ico');
+    const tooLarge = gsUtils.generateSuspendedUrl('https://example.com/', 'T', 0, `data:image/png;base64,${'A'.repeat(16384)}`);
+
+    expect(httpUrl).not.toContain('favicon=');
+    expect(tooLarge).not.toContain('favicon=');
+  });
 });
 
 describe('suspended url round-trip', () => {

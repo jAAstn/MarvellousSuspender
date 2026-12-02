@@ -1,6 +1,5 @@
 // @ts-check
 import  { gsChrome }              from './gsChrome.js';
-import  { gsFavicon }             from './gsFavicon.js';
 import  { buildFaviconHashParam, FAVICON_HASH_KEY, isPassthroughFavicon } from './gsFaviconHash.js';
 import  { gsFileAccess }          from './gsFileAccess.js';
 import  { gsIndexedDb }           from './gsIndexedDb.js';
@@ -1666,13 +1665,13 @@ export const gsUtils = {
             if (await gsChrome.contextGetByTabId(tab.id)) {
               if (updateTheme) {
                 gsStorage.getOption(gsStorage.THEME).then((theme) => {
-                  // @TODO favicon will probably fail here if it can't create a DOM Image
-                  gsFavicon.getFaviconMeta(tab).then((faviconMeta) => {
-                    const isLowContrastFavicon = faviconMeta.isDark || false;
-                    if (tab.id) {
-                      chrome.tabs.sendMessage(tab.id, { action: 'updateTheme', tab, theme, isLowContrastFavicon });
-                    }
-                  });
+                  // The suspended page keeps the contrast flag of the icon it displayed
+                  // (setFaviconMeta). Re-deriving it here from the cache/Chrome lookup
+                  // can disagree with a script-set data: icon in the hash and invert a
+                  // colourful icon, so only the theme is sent.
+                  if (tab.id) {
+                    chrome.tabs.sendMessage(tab.id, { action: 'updateTheme', tab, theme });
+                  }
                 });
               }
               if (updatePreviewMode) {

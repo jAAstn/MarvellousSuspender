@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createChromeStub } from './setup/chrome-stub.js';
 import {
   NORMAL_URL, QUEUE_CHECK_INTERVAL, JOB_TIMEOUT, CANCELLED,
-  makeTab, suspendedUrlOf, installFakeTimers, installSuspensionFakes, flush, track, advance, setOptions, queueAndRun, withLastError,
+  makeTab, suspendedUrlOf, installFakeTimers, installSuspensionFakes, flush, track, advance, setOptions, queueAndRun, withLastError, setLiveTab,
 } from './setup/suspend-manager-harness.js';
 
 // Characterisation of the suspension flow of gsTabSuspendManager with screen capture off:
@@ -51,7 +51,10 @@ function contentScriptFails(message) {
 
 function tabsGetGives(...tabs) {
   for (const tab of tabs) {
-    chrome.tabs.get.mockImplementationOnce((tabId, callback) => callback(tab));
+    chrome.tabs.get.mockImplementationOnce((tabId, callback) => {
+      callback(tab);
+      if (tab) setLiveTab(tab);
+    });
   }
 }
 
@@ -103,7 +106,7 @@ describe('suspension flow with screen capture off', () => {
     const outcome = await suspend(tab, 1);
 
     expect(chrome.tabs.sendMessage).toHaveBeenCalledTimes(1);
-    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(5, { action: 'requestInfo', tabId: 5 }, { frameId: 0 }, expect.any(Function));
+    expect(chrome.tabs.sendMessage).toHaveBeenCalledWith(5, { action: 'requestInfo', includeFavicon: true, tabId: 5 }, { frameId: 0 }, expect.any(Function));
     expect(gsIndexedDb.addSuspendedTabInfo).toHaveBeenCalledTimes(1);
     expect(gsIndexedDb.addSuspendedTabInfo).toHaveBeenCalledWith({
       date: new Date(START_TIME.getTime() + QUEUE_CHECK_INTERVAL),
@@ -120,12 +123,40 @@ describe('suspension flow with screen capture off', () => {
     expect(outcome).toEqual({ state: 'resolved', value: true });
     expect(manager.getQueuedTabDetails(tab)).toBeUndefined();
 
-    // Nothing of what only the other branches do.
-    expect(chrome.tabs.get).not.toHaveBeenCalled();
+    // The flow re-reads the live tab after the page read, so a navigation during the
+    // icon fetch cannot suspend the new page under the old page's url. Nothing else of
+    // what only the other branches do.
+    expect(chrome.tabs.get).toHaveBeenCalledTimes(1);
+    expect(chrome.tabs.get).toHaveBeenCalledWith(5, expect.any(Function));
     expect(gsIndexedDb.fetchTabInfo).not.toHaveBeenCalled();
     expect(gsIndexedDb.addPreviewImage).not.toHaveBeenCalled();
     expect(chrome.scripting.executeScript).not.toHaveBeenCalled();
     expect(exceptionSpy).not.toHaveBeenCalled();
+  });
+
+  it('injects the content script and asks again when a freshly loaded page has no receiver yet', async () => {
+    let call = 0;
+    chrome.tabs.sendMessage.mockImplementation((...args) => {
+      call += 1;
+      if (call === 1) {
+        withLastError('Could not establish connection. Receiving end does not exist.', () => args.at(-1)(undefined));
+        return;
+      }
+      args.at(-1)({ status: 'normal', scrollPos: '21', favIconUrl: 'data:image/png;base64,PAGE', pageHasFavicon: true });
+    });
+    const staleFavicon = 'data:image/png;base64,STALE';
+    const outcome = await suspend(makeTab({ favIconUrl: staleFavicon }), 1);
+
+    expect(chrome.scripting.executeScript).toHaveBeenCalledWith(
+      { target: { tabId: 5 }, files: ['js/contentscript.js'] },
+      expect.any(Function),
+    );
+    expect(chrome.tabs.update).toHaveBeenCalledWith(
+      5,
+      { url: suspendedUrlOf(NORMAL_URL, 'Example', '21', 'data:image/png;base64,PAGE') },
+      expect.any(Function),
+    );
+    expect(outcome).toEqual({ state: 'resolved', value: true });
   });
 
   it('puts the scroll position and the encoded title in the suspended url', async () => {
@@ -134,6 +165,79 @@ describe('suspension flow with screen capture off', () => {
     expect(chrome.tabs.update).toHaveBeenCalledWith(
       5,
       { url: suspendedUrlOf(NORMAL_URL, 'Two%20words%20%26%20more', '340') },
+      expect.any(Function),
+    );
+    expect(outcome).toEqual({ state: 'resolved', value: true });
+  });
+
+  it('carries the data favicon the page currently reports, even when the tab has an http one', async () => {
+    const dataFavicon = 'data:image/png;base64,AAAA';
+    contentScriptAnswers({ status: 'normal', scrollPos: '0', favIconUrl: dataFavicon });
+    const outcome = await suspend(makeTab(), 1);
+    expect(chrome.tabs.update).toHaveBeenCalledWith(
+      5,
+      { url: suspendedUrlOf(NORMAL_URL, 'Example', '0', dataFavicon) },
+      expect.any(Function),
+    );
+    // The saved tab info (session restore/history) agrees with the placeholder.
+    expect(gsIndexedDb.addSuspendedTabInfo).toHaveBeenCalledWith(
+      expect.objectContaining({ url: NORMAL_URL, favIconUrl: dataFavicon }),
+    );
+    expect(outcome).toEqual({ state: 'resolved', value: true });
+  });
+
+  it('prefers the page icon over a stale data favicon still on the tab', async () => {
+    const pageFavicon = 'data:image/png;base64,NEW';
+    const staleFavicon = 'data:image/png;base64,OLD';
+    contentScriptAnswers({ status: 'normal', scrollPos: '0', favIconUrl: pageFavicon, pageHasFavicon: true });
+    const outcome = await suspend(makeTab({ favIconUrl: staleFavicon }), 1);
+    expect(chrome.tabs.update).toHaveBeenCalledWith(
+      5,
+      { url: suspendedUrlOf(NORMAL_URL, 'Example', '0', pageFavicon) },
+      expect.any(Function),
+    );
+    expect(gsIndexedDb.addSuspendedTabInfo).toHaveBeenCalledWith(
+      expect.objectContaining({ url: NORMAL_URL, favIconUrl: pageFavicon }),
+    );
+    expect(outcome).toEqual({ state: 'resolved', value: true });
+  });
+
+  it('ignores a stale tab favicon when the page declares one that could not be carried', async () => {
+    // The page uses an http(s) icon the content script could not read (e.g. a cross-origin
+    // icon without CORS headers). tab.favIconUrl can still name the page this tab showed
+    // before, so the placeholder must resolve the icon from the page url instead.
+    const staleFavicon = 'data:image/png;base64,STALE';
+    contentScriptAnswers({ status: 'normal', scrollPos: '0', pageHasFavicon: true });
+    const outcome = await suspend(makeTab({ favIconUrl: staleFavicon }), 1);
+    expect(chrome.tabs.update).toHaveBeenCalledWith(
+      5,
+      { url: suspendedUrlOf(NORMAL_URL, 'Example', '0') },
+      expect.any(Function),
+    );
+    expect(gsIndexedDb.addSuspendedTabInfo).toHaveBeenCalledWith(
+      expect.objectContaining({ url: NORMAL_URL, favIconUrl: undefined }),
+    );
+    expect(outcome).toEqual({ state: 'resolved', value: true });
+  });
+
+  it('falls back to the tab\'s data favicon when the page reports none', async () => {
+    const dataFavicon = 'data:image/png;base64,AAAA';
+    contentScriptAnswers({ status: 'normal', scrollPos: '0' });
+    const outcome = await suspend(makeTab({ favIconUrl: dataFavicon }), 1);
+    expect(chrome.tabs.update).toHaveBeenCalledWith(
+      5,
+      { url: suspendedUrlOf(NORMAL_URL, 'Example', '0', dataFavicon) },
+      expect.any(Function),
+    );
+    expect(outcome).toEqual({ state: 'resolved', value: true });
+  });
+
+  it('does not carry a non-data page favicon in the suspended url', async () => {
+    contentScriptAnswers({ status: 'normal', scrollPos: '0', favIconUrl: 'https://example.com/other.ico' });
+    const outcome = await suspend(makeTab(), 1);
+    expect(chrome.tabs.update).toHaveBeenCalledWith(
+      5,
+      { url: suspendedUrlOf(NORMAL_URL, 'Example', '0') },
       expect.any(Function),
     );
     expect(outcome).toEqual({ state: 'resolved', value: true });
@@ -235,6 +339,38 @@ describe('suspension flow for a tab that is loading', () => {
     expect(gsIndexedDb.addSuspendedTabInfo).not.toHaveBeenCalled();
   });
 
+  it('uses the favicon saved for the url, not the previous page icon still on the tab', async () => {
+    const savedFavicon = 'data:image/png;base64,SAVED';
+    gsIndexedDb.fetchTabInfo.mockResolvedValue({
+      title: 'Saved title',
+      url: NORMAL_URL,
+      favIconUrl: savedFavicon,
+    });
+    const outcome = await suspend(
+      makeTab({ status: 'loading', title: 'example.com/page', favIconUrl: 'data:image/png;base64,STALE' }),
+      2,
+    );
+    expect(chrome.tabs.update).toHaveBeenCalledWith(
+      5,
+      { url: suspendedUrlOf(NORMAL_URL, 'Saved%20title', '0', savedFavicon) },
+      expect.any(Function),
+    );
+    expect(outcome).toEqual({ state: 'resolved', value: true });
+  });
+
+  it('does not suspend a loading tab that navigated while saved info was read', async () => {
+    gsIndexedDb.fetchTabInfo.mockResolvedValue({ title: 'Saved title', url: NORMAL_URL });
+    chrome.tabs.get.mockImplementation((tabId, callback) => callback(makeTab({
+      id: tabId,
+      status: 'loading',
+      url: 'https://example.com/other',
+    })));
+    const outcome = await suspend(makeTab({ status: 'loading', title: 'example.com/page' }), 2);
+    expect(gsIndexedDb.addSuspendedTabInfo).not.toHaveBeenCalled();
+    expect(chrome.tabs.update).not.toHaveBeenCalled();
+    expect(outcome).toEqual({ state: 'resolved', value: false });
+  });
+
   it('waits 3 seconds, refetches the tab and suspends it once loaded when no tab info was saved', async () => {
     const tab = makeTab({ status: 'loading', title: 'example.com/page' });
     tabsGetGives(makeTab({ title: 'Loaded title' }));
@@ -250,7 +386,7 @@ describe('suspension flow for a tab that is loading', () => {
     await advance(REQUEUE_DELAY + QUEUE_CHECK_INTERVAL - 1);
     expect(chrome.tabs.get).not.toHaveBeenCalled();
     await advance(1);
-    expect(chrome.tabs.get).toHaveBeenCalledTimes(1);
+    expect(chrome.tabs.get).toHaveBeenCalledTimes(2);
     expect(chrome.tabs.get).toHaveBeenCalledWith(5, expect.any(Function));
     expect(chrome.tabs.update).toHaveBeenCalledWith(5, { url: suspendedUrlOf(NORMAL_URL, 'Loaded%20title', '0') }, expect.any(Function));
     expect(outcome).toEqual({ state: 'resolved', value: true });
@@ -309,7 +445,7 @@ describe('suspension flow for a tab that is already suspended', () => {
   it('suspends the tab as refetched when it is no longer suspended by then', async () => {
     tabsGetGives(makeTab({ title: 'Reloaded' }));
     const outcome = await suspend(makeTab({ url: ALREADY_SUSPENDED }), 1);
-    expect(chrome.tabs.get).toHaveBeenCalledTimes(1);
+    expect(chrome.tabs.get).toHaveBeenCalledTimes(2);
     expect(chrome.tabs.update).toHaveBeenCalledWith(5, { url: suspendedUrlOf(NORMAL_URL, 'Reloaded', '0') }, expect.any(Function));
     expect(gsIndexedDb.addSuspendedTabInfo).toHaveBeenCalledWith(expect.objectContaining({ url: NORMAL_URL, title: 'Reloaded' }));
     expect(outcome).toEqual({ state: 'resolved', value: true });
@@ -480,10 +616,24 @@ describe('unqueueTabForSuspension during the flow', () => {
     expect(chrome.tabs.update).not.toHaveBeenCalled();
   });
 
-  // With capture off nothing looks at the queue again after the content script has been
-  // asked: the executor of the cancelled job goes on when the answer comes, saves the tab
-  // info and navigates the tab. Only the capture paths check that the job is still queued.
-  it('still suspends the tab of a cancelled job when the content script answers afterwards (defect: see comment)', async () => {
+  // The icon fetch can hold the content-script answer for up to 1.5 s, so the flow checks
+  // the queue identity after that await and before saving or navigating.
+  it('does not suspend a tab that navigated while the content script was answering', async () => {
+    let answer;
+    chrome.tabs.sendMessage.mockImplementation((tabId, message, options, callback) => { answer = callback; });
+    const tab = makeTab();
+    const outcome = await suspend(tab, 1);
+
+    setLiveTab(makeTab({ url: 'https://example.com/other' }));
+    answer({ status: 'normal', scrollPos: '0' });
+    await flush();
+
+    expect(gsIndexedDb.addSuspendedTabInfo).not.toHaveBeenCalled();
+    expect(chrome.tabs.update).not.toHaveBeenCalled();
+    expect(outcome).toEqual({ state: 'resolved', value: false });
+  });
+
+  it('does not suspend a tab whose job was cancelled while the content script was answering', async () => {
     let answer;
     chrome.tabs.sendMessage.mockImplementation((tabId, message, options, callback) => { answer = callback; });
     const tab = makeTab();
@@ -496,11 +646,11 @@ describe('unqueueTabForSuspension during the flow', () => {
 
     answer({ status: 'normal', scrollPos: '340' });
     await flush();
-    expect(gsIndexedDb.addSuspendedTabInfo).toHaveBeenCalledTimes(1);
-    expect(chrome.tabs.update).toHaveBeenCalledTimes(1);
-    expect(chrome.tabs.update).toHaveBeenCalledWith(5, { url: suspendedUrlOf(NORMAL_URL, 'Example', '340') }, expect.any(Function));
+    expect(gsIndexedDb.addSuspendedTabInfo).not.toHaveBeenCalled();
+    expect(chrome.tabs.update).not.toHaveBeenCalled();
     expect(outcome).toEqual({ state: 'rejected', value: CANCELLED });
   });
+
 
   it('returns undefined for a tab that is not queued', () => {
     expect(manager.unqueueTabForSuspension(makeTab({ id: 77 }))).toBeUndefined();

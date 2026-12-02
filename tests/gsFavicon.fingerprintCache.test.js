@@ -2,6 +2,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { gsFavicon } from '../src/js/gsFavicon.js';
 import { gsIndexedDb } from '../src/js/gsIndexedDb.js';
 import { gsStorage } from '../src/js/gsStorage.js';
+import { gsUtils } from '../src/js/gsUtils.js';
 
 // H1: isFaviconMetaValid() used to decode and re-encode both data URLs on every cache
 // hit just to compare them with the default icons. The fingerprints now live in the
@@ -78,10 +79,10 @@ afterEach(() => {
 function faviconMeta(overrides = {}) {
   return {
     favIconUrl: 'https://example.com/favicon.ico',
-    isDark: false,
+    isLowContrast: false,
     normalisedDataUrl: 'data:image/png;base64,normalised',
     transparentDataUrl: 'data:image/png;base64,transparent',
-    v: 3,
+    v: 5,
     fp: 'data:image/png;base64,page-normalised',
     fpTransparent: 'data:image/png;base64,page-transparent',
     ...overrides,
@@ -113,8 +114,8 @@ describe('isFaviconMetaValid cached fingerprints', () => {
     expect(image).not.toHaveBeenCalled();
   });
 
-  it('rejects an entry from the previous cache version even when it has fingerprints', async () => {
-    await expect(gsFavicon.isFaviconMetaValid(faviconMeta({ v: 2 }))).resolves.toBe(false);
+  it.each([2, 3, 4])('rejects an entry from cache version %i even when it has fingerprints', async (version) => {
+    await expect(gsFavicon.isFaviconMetaValid(faviconMeta({ v: version }))).resolves.toBe(false);
     expect(image).not.toHaveBeenCalled();
   });
 
@@ -138,7 +139,7 @@ describe('saveFaviconMetaToCache guard', () => {
     const add = vi.spyOn(gsIndexedDb, 'addFaviconMeta').mockResolvedValue();
 
     await gsFavicon.saveFaviconMetaToCache('https://example.com/watch', {
-      v: 3,
+      v: 5,
       normalisedDataUrl: 'data:image/png;base64,normalised',
       transparentDataUrl: 'data:image/png;base64,transparent',
       ...overrides,
@@ -174,7 +175,7 @@ describe('buildFaviconMeta cache fingerprints', () => {
   it('stores both fingerprints when the caller builds an entry for the cache', async () => {
     const meta = await gsFavicon.buildFaviconMetaForCache('data:image/png;base64,source');
 
-    expect(meta.v).toBe(3);
+    expect(meta.v).toBe(5);
     expect(meta.fp).toBe('data:image/png;base64,encoded-3');
     expect(meta.fpTransparent).toBe('data:image/png;base64,encoded-4');
     expect(encoded).toBe(4);
@@ -184,7 +185,7 @@ describe('buildFaviconMeta cache fingerprints', () => {
   it('keeps raw builds free of fingerprints when the caller does not cache them', async () => {
     const meta = await gsFavicon.buildFaviconMeta('data:image/png;base64,source');
 
-    expect(meta.v).toBe(3);
+    expect(meta.v).toBe(5);
     expect(meta).not.toHaveProperty('fp');
     expect(meta).not.toHaveProperty('fpTransparent');
     expect(fakeImageConstructions).toBe(1);
@@ -303,10 +304,10 @@ describe('buildFaviconMeta cache fingerprints', () => {
 
     const first = await gsFavicon.getFaviconMeta(tab);
 
-    expect(first.v).toBe(3);
+    expect(first.v).toBe(5);
     expect(first.fp).toBeTruthy();
     expect(first.fpTransparent).toBeTruthy();
-    expect(saved).toMatchObject({ v: 3, fp: first.fp, fpTransparent: first.fpTransparent });
+    expect(saved).toMatchObject({ v: 5, fp: first.fp, fpTransparent: first.fpTransparent });
     expect(fakeImageConstructions).toBe(3);
     expect(addSpy).toHaveBeenCalledTimes(1);
 
@@ -316,5 +317,35 @@ describe('buildFaviconMeta cache fingerprints', () => {
     expect(fakeImageConstructions).toBe(3);
     expect(addSpy).toHaveBeenCalledTimes(1);
     expect(fetchSpy).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('getFaviconMeta for a suspended placeholder', () => {
+  it('resolves the original page without reusing the placeholder icon', async () => {
+    // A suspended page's tab.favIconUrl is its own rendered icon (or one left over from
+    // the page this tab showed before), never the original page's icon. Using it made a
+    // re-initialised placeholder display, and through the root-hostname fallback cache,
+    // the icon of the previously shown page under the original url.
+    const placeholderIcon = 'data:image/png;base64,PLACEHOLDER';
+    const loadedSources = [];
+    globalThis.Image = class {
+      constructor() {
+        this.width = 16;
+        this.height = 16;
+        this.naturalWidth = 16;
+        this.naturalHeight = 16;
+      }
+      set src(value) {
+        loadedSources.push(value);
+        queueMicrotask(() => this.onerror());
+      }
+    };
+    vi.spyOn(gsIndexedDb, 'fetchFaviconMeta').mockResolvedValue(null);
+
+    const suspendedUrl = gsUtils.generateSuspendedUrl('https://example.com/watch?x=1', 'Example', 0);
+    const meta = await gsFavicon.getFaviconMeta({ url: suspendedUrl, favIconUrl: placeholderIcon });
+
+    expect(loadedSources).not.toContain(placeholderIcon);
+    expect(meta.favIconUrl).toBe('chrome://favicon/size/16@2x/fallbackChromeFaviconMeta');
   });
 });

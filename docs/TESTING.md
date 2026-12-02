@@ -14,7 +14,7 @@ npx vitest run tests/gsUtils.cleanUrl.test.js   # eine Datei
 - Konfiguration: `vitest.config.mjs`, `environment: 'node'`, Setup `tests/setup/chrome-stub.js`.
 - Der Stub ist die **einzige** `chrome.*`-Attrappe. Er implementiert bewusst nur, was die Module
   beim Laden und in den Tests anfassen; ein nicht gestubbter Aufruf soll laut scheitern.
-- Aktueller Stand: **57 Dateien, 668 Tests, alle grün.** Die frühere Numeric-0-Abweichung
+- Aktueller Stand: **60 Dateien, 711 Tests, alle grün.** Die frühere Numeric-0-Abweichung
   in `gsTabSuspendManager.eligibility.test.js` ist mit der aktuellen Upstream-Semantik
   geschlossen; es bleibt keine bekannte rote Erwartung.
 
@@ -24,7 +24,7 @@ E2E liegt getrennt und braucht einen anderen Lauf:
 CHROME_BIN=<Chrome-for-Testing>/chrome TMS_E2E_ZIP=<zip> npm run test:e2e
 ```
 
-- Letzter Lauf: **42/42 grün** mit Chrome for Testing 157 gegen das gebaute Zip: Laden der
+- Letzter Lauf: **48/48 grün** mit Chrome for Testing 157 gegen das gebaute Zip: Laden der
   Extension, Service Worker, Suspendieren/Unsuspendieren inklusive Reload-Pfad und
   Platzhalter-History, Popup und die Security-Fälle.
 - `tests/e2e/lib/browser.js` sucht Chrome for Testing; branded Chrome ignoriert `--load-extension`.
@@ -38,9 +38,9 @@ npm run lint:ci          # Gate: nur Verstöße, die nicht in lint-baseline.json
 npm run lint:baseline    # Baseline neu schreiben – nur bewusst, nach Fix-Runde/Regeländerung
 ```
 
-- `lint-baseline.json` friert **842** Bestandsverstöße als `file:line:rule` ein (neu erzeugt am
+- `lint-baseline.json` friert **830** Bestandsverstöße als `file:line:rule` ein (neu erzeugt am
   02.12.2026).
-- Aktueller Stand: `npm run lint` → **120 Errors, 749 Warnungen** (869 Probleme), alles
+- Aktueller Stand: `npm run lint` → **116 Errors, 741 Warnungen** (857 Probleme), alles
   vorbestehender Upstream-Backlog. `npm run lint:ci` ist **grün** (0 neue Verstöße).
   `tests/e2e/.tools/` (lokales Chrome for Testing) ist vom Lint-Lauf ausgenommen.
   Der rohe `lint`-Lauf bleibt rot, bis der Backlog abgebaut ist.
@@ -110,7 +110,8 @@ Handpflege-Sprache des Forks. Andere Locales kommen über Crowdin.
 - [ ] Per JS gesetztes `data:`-Favicon bleibt nach dem Suspendieren erhalten.
 - [ ] Suspended-URL enthält `&favicon=data%3A…` **vor** `&uri=`.
 - [ ] Unsuspend → Original-URL korrekt, kein Favicon-Rest.
-- [ ] Normale Seite (http-Favicon) → **kein** `favicon=` in der URL.
+- [ ] Normale Seite mit `<link rel="icon" href="/favicon.ico">` → `favicon=` enthält eine daraus
+erzeugte `data:`-URL, nicht das Icon der vorher gezeigten Seite.
 - [ ] Session-Manager: wiederhergestellte suspended Tabs zeigen korrekte Favicons.
 
 ### History-Cleanup

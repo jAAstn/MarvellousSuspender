@@ -168,7 +168,8 @@ Favicon-Durchreichung (`suspended.js`) fingerprint-frei, damit dieser Pfad nicht
 zusätzliche Encodes zahlt. `saveFaviconMetaToCache()` schreibt keinen Datensatz ohne beide
 Fingerprints. `isFaviconMetaValid()` vergleicht nur noch diese Strings. `FAVICON_META_VERSION`
 ist jetzt 3: Einträge aus Version 2 werden beim nächsten Besuch einmalig neu gebaut und dabei
-mit Fingerprints gespeichert. `tests/gsFavicon.fingerprintCache.test.js` prüft String-Vergleich
+mit Fingerprints gespeichert. (Mit der Kontrast-Korrektur vom 02.12.2026 ist die Version 4;
+Version-3-Einträge werden aus demselben Grund einmalig neu gebaut.) `tests/gsFavicon.fingerprintCache.test.js` prüft String-Vergleich
 ohne `Image`, fehlende/leere Fingerprints und Data-URLs, den Versionsmismatch, beide
 Fingerprint-Felder am erzeugten Datensatz, den vollständigen Cache-Miss → Speichern →
 Cache-Hit-Pfad (der zweite Aufruf baut kein `Image` mehr) sowie `onerror`, Canvas-Ausnahmen im

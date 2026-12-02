@@ -15,7 +15,7 @@ jedes Feature einen Test.
 **Entscheidung:** Vitest 5 als Dev-Dependency, `vitest.config.mjs` mit `environment: 'node'`,
 Setup `tests/setup/chrome-stub.js`, Tests unter `tests/`. Der Stub ist explizit und wirft bei
 nicht gestubbten APIs laut, statt still No-ops zu liefern. E2E bleibt mit eigener Config getrennt.
-**Konsequenzen:** 57 Dateien / 668 Tests, in ~2 s lauffähig. Neue Fork-Logik wird testbar
+**Konsequenzen:** 60 Dateien / 711 Tests, in ~2 s lauffähig. Neue Fork-Logik wird testbar
 zugeschnitten (reine Helfer statt DOM-in-IIFE), so wie `gsUtils.cleanUrlForDisplay()` für die
 URL-Anzeige. Konfliktfläche mit Upstream ist gering, weil nur `package.json` und neue Dateien
 betroffen sind. Die frühere Numeric-0-Abweichung ist mit der aktuellen Upstream-Semantik
@@ -137,9 +137,13 @@ Upstream-Text ohne `(custom)`-Hinweis.
 
 ## ADR-003 · Favicon nur als `data:`-URL < 16 KB durchreichen
 
-**Kontext:** `http(s)`-Favicons löst `gsFavicon` ohnehin über den Chrome-Cache auf; nur zur Laufzeit injizierte
-`data:`-Favicons gehen verloren. Unbegrenzte Längen würden Session-Backups und `chrome.tabs.update`-URLs aufblähen.
-**Entscheidung:** Filter in `gsCustomSuspend.isPassthroughFavicon()`; Parameter **vor** `uri=` im Hash.
+**Kontext:** `http(s)`-Favicons wurden früher über den Chrome-Cache aufgelöst; bei einem einfachen
+`/favicon.ico` konnte dabei das zuletzt verwendete Icon der vorher gezeigten Seite erscheinen. Nur zur
+Laufzeit injizierte `data:`-Favicons gingen ganz verloren. Unbegrenzte Längen würden Session-Backups und
+`chrome.tabs.update`-URLs aufblähen.
+**Entscheidung:** Das Content-Script liest das aktuelle Icon und kodiert `http(s)`-Icons als
+`data:`-URL; der Hash-Filter in `gsFaviconHash.isPassthroughFavicon()` lässt nur `data:`-URLs < 16 KB durch.
+Parameter **vor** `uri=` im Hash.
 **Konsequenzen:** Bis 16 KB längere Suspended-URLs; `uri=`-Position ist eine Invariante, die bei
 Upstream-Änderungen an `generateSuspendedUrl`/`getHashVariable` geprüft werden muss.
 

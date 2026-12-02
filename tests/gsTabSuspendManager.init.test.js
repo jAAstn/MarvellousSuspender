@@ -217,8 +217,9 @@ describe('gsTabSuspendManager.initAsPromised called a second time', () => {
   });
 
   // The old queue is dropped, not drained or cancelled: the manager can no longer see or
-  // unqueue its jobs, while the timers of the old queue keep running them.
-  it('loses sight of a job of the old queue, which still suspends the tab (oddity: see comment)', async () => {
+  // unqueue its jobs, while the timers of the old queue keep running them. The queue-
+  // identity guard in performSuspension() now stops such a job before it saves or navigates.
+  it('does not let a job of the dropped old queue suspend the tab', async () => {
     chrome.tabs.sendMessage.mockImplementation((tabId, message, options, callback) => {
       callback({ status: 'normal', scrollPos: '0' });
     });
@@ -242,8 +243,8 @@ describe('gsTabSuspendManager.initAsPromised called a second time', () => {
 
     await vi.advanceTimersByTimeAsync(QUEUE_CHECK_INTERVAL);
     await flush();
-    expect(chrome.tabs.update).toHaveBeenCalledWith(5, { url: REBUILT_SUSPENDED_URL }, expect.any(Function));
-    expect(outcome).toEqual({ state: 'resolved', value: true });
+    expect(chrome.tabs.update).not.toHaveBeenCalled();
+    expect(outcome).toEqual({ state: 'resolved', value: false });
     expect(oldQueue.getTotalQueueSize()).toBe(0);
   });
 });

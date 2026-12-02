@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Script HTTP favicon fixture</title>
+  <link rel="icon" type="image/png" href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNgYGD4DwABBAEAgLvRWwAAAABJRU5ErkJggg==">
+  <script>
+    // Replace the icon with an http(s) one the way a page script would. The tab property
+    // can still carry the black icon above while the DOM already names /favicon.png.
+    addEventListener('load', () => {
+      document.querySelector('link[rel~="icon"]').href = '/favicon.png';
+      document.documentElement.dataset.favicon = 'swapped-http';
+    });
+  </script>
+</head>
+<body>
+  <h1>Script HTTP favicon fixture</h1>
+</body>
+</html>
