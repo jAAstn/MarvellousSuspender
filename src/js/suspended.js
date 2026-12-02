@@ -19,7 +19,7 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
       document.getElementById('refreshSpinner').classList.add('spinner');
     } else {
       document.body.classList.add('waking');
-      document.getElementById('snoozyImg').src = await gsMascot.resolveUrl('img/snoozy_tab_awake.svg');
+      document.getElementById('snoozyImg').src = await gsMascot.resolveUrl('img/snoozy_tab_awake.webp');
       document.getElementById('snoozySpinner').classList.add('spinner');
     }
   }

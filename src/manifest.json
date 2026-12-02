@@ -69,10 +69,7 @@
   "minimum_chrome_version": "110",
   "commands": {
     "1-suspend-tab": {
-      "description": "__MSG_ext_cmd_toggle_tab_suspension_description__",
-      "suggested_key": {
-        "default": "Ctrl+Shift+S"
-      }
+      "description": "__MSG_ext_cmd_toggle_tab_suspension_description__"
     },
     "2-toggle-temp-whitelist-tab": {
       "description": "__MSG_ext_cmd_toggle_tab_pause_description__",
@@ -105,13 +102,13 @@
       "description": "__MSG_ext_cmd_toggle_never_suspend_group_description__"
     },
     "3-suspend-active-window": {
-      "description": "__MSG_ext_cmd_soft_suspend_active_window_description__",
-	  "suggested_key": {
-        "default": "Alt+S"
-      }
+      "description": "__MSG_ext_cmd_soft_suspend_active_window_description__"
     },
     "3b-force-suspend-active-window": {
-      "description": "__MSG_ext_cmd_force_suspend_active_window_description__"
+      "description": "__MSG_ext_cmd_force_suspend_active_window_description__",
+	  	"suggested_key": {
+        "default": "Alt+S"
+      }
     },
     "4-unsuspend-active-window": {
       "description": "__MSG_ext_cmd_unsuspend_active_window_description__"
