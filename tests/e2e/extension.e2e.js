@@ -486,6 +486,41 @@ describe('the popup', () => {
     };
     expect(await clickListeners('#statusDetail a')).toBe(1);
   });
+
+  it('marks a custom zero rule on the never status line', async () => {
+    const tab = await openPage();
+    await cdp.activate(tab);
+    const original = await cdp.evaluate(worker, `(async () => {
+      const result = await chrome.storage.local.get(['gsSettings']);
+      return result.gsSettings ?? null;
+    })()`);
+    const settings = typeof original === 'string' ? JSON.parse(original) : (original ?? {});
+    await cdp.evaluate(worker, `chrome.storage.local.set({ gsSettings: ${JSON.stringify({
+      ...settings,
+      gsTimeToSuspend: '30',
+      gsCustomSuspendTimes: 'page.html : 0',
+    })} })`);
+    try {
+      const popup = await openExtensionPage('popup.html', { background: true });
+      // The E2E profile runs with its own UI language; ask the page for the marker
+      // instead of assuming the English " (custom)".
+      const marker = await cdp.evaluate(popup.sessionId, "chrome.i18n.getMessage('js_popup_suspend_time_custom')");
+      expect(marker).not.toBe('');
+      await waitFor('the popup to show the custom never marker', () => cdp.evaluate(popup.sessionId, `
+        document.getElementById('statusDetail').textContent.includes(${JSON.stringify(marker)})
+      `));
+      expect(await cdp.evaluate(popup.sessionId, 'document.getElementById("statusDetail").textContent'))
+        .toContain(marker);
+    }
+    finally {
+      if (original === null) {
+        await cdp.evaluate(worker, "chrome.storage.local.remove('gsSettings')");
+      }
+      else {
+        await cdp.evaluate(worker, `chrome.storage.local.set({ gsSettings: ${JSON.stringify(original)} })`);
+      }
+    }
+  });
 });
 
 describe('a placeholder url forged by a web page', () => {

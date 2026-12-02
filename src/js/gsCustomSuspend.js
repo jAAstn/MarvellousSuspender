@@ -188,6 +188,17 @@ export const gsCustomSuspend = (() => {
   }
 
   /**
+   * Eine Custom-Regel `0` ist der einzige Fall, in dem „nie“ aus einer Regel
+   * statt aus der globalen Einstellung kommt. Das Popup nutzt das für `(custom)`.
+   *
+   * @param   {SuspendTimeInfo | null} info
+   * @returns {boolean}
+   */
+  function isCustomNever(info) {
+    return Boolean(info && info.isCustom && info.minutes === 0);
+  }
+
+  /**
    * Formatiert die Popup-Zeile „Will suspend after …“. Leer, wenn 0/ungültig.
    *
    * @param   {SuspendTimeInfo | null} info
@@ -337,6 +348,7 @@ export const gsCustomSuspend = (() => {
     getCustomSuspendRules,
     resolveSuspendTime,
     getEffectiveGlobalSuspendTime,
+    isCustomNever,
     formatSuspendTimeDetail,
     // 2
     buildFaviconHashParam,

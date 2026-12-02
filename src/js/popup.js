@@ -111,9 +111,14 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
   }
 
   // [FORK] second status line: "Will suspend after X min/h (custom)" for the active tab.
-  // Only shown while a timer can actually run (normal/active status); see gsCustomSuspend.js.
+  // Only shown while a timer can actually run (normal/active status). A custom rule of 0
+  // yields NEVER, so that state gets the " (custom)" suffix on the normal status line.
   async function getSuspendTimeDetail(status) {
-    if (status !== gsUtils.STATUS_NORMAL && status !== gsUtils.STATUS_ACTIVE) {
+    if (
+      status !== gsUtils.STATUS_NORMAL &&
+      status !== gsUtils.STATUS_ACTIVE &&
+      status !== gsUtils.STATUS_NEVER
+    ) {
       return '';
     }
     const tab = await new Promise((resolve) => tgs.getCurrentlyActiveTab(resolve));
@@ -122,7 +127,12 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
     }
     const globalTime = await gsCustomSuspend.getEffectiveGlobalSuspendTime(await tgs.isCharging());
     const info       = await gsCustomSuspend.resolveSuspendTime(tab.url, globalTime);
-    const text       = gsCustomSuspend.formatSuspendTimeDetail(info);
+    if (status === gsUtils.STATUS_NEVER) {
+      return gsCustomSuspend.isCustomNever(info)
+        ? gsUtils.getMessage('js_popup_suspend_time_custom')
+        : '';
+    }
+    const text = gsCustomSuspend.formatSuspendTimeDetail(info);
     if (!text) {
       return '';
     }
@@ -208,10 +218,16 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
     const statusDetailEl = document.getElementById('statusDetail');
     gsUtils.setLocalisedContent(statusDetailEl, statusDetail);
     if (suspendTimeDetail) {
-      const detailEl = document.createElement('span');
-      detailEl.className = 'statusTimeDetail';
-      detailEl.textContent = suspendTimeDetail;
-      statusDetailEl.append(document.createElement('br'), detailEl);
+      if (status === gsUtils.STATUS_NEVER) {
+        // Appended to "Automatic tab suspension disabled." on the same line.
+        statusDetailEl.append(suspendTimeDetail);
+      }
+      else {
+        const detailEl = document.createElement('span');
+        detailEl.className = 'statusTimeDetail';
+        detailEl.textContent = suspendTimeDetail;
+        statusDetailEl.append(document.createElement('br'), detailEl);
+      }
     }
     let statusLinkEl = null;
     if (statusLink) {
