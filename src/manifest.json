@@ -76,10 +76,16 @@
       }
     },
     "2-toggle-temp-whitelist-tab": {
-      "description": "__MSG_ext_cmd_toggle_tab_pause_description__"
+      "description": "__MSG_ext_cmd_toggle_tab_pause_description__",
+	  "suggested_key": {
+        "default": "Alt+A"
+      }
     },
     "2a-suspend-selected-tabs": {
-      "description": "__MSG_ext_cmd_suspend_selected_tabs_description__"
+      "description": "__MSG_ext_cmd_suspend_selected_tabs_description__",
+	  "suggested_key": {
+        "default": "Alt+Q"
+      }
     },
     "2b-unsuspend-selected-tabs": {
       "description": "__MSG_ext_cmd_unsuspend_selected_tabs_description__"
@@ -100,7 +106,10 @@
       "description": "__MSG_ext_cmd_toggle_never_suspend_group_description__"
     },
     "3-suspend-active-window": {
-      "description": "__MSG_ext_cmd_soft_suspend_active_window_description__"
+      "description": "__MSG_ext_cmd_soft_suspend_active_window_description__",
+	  "suggested_key": {
+        "default": "Alt+S"
+      }
     },
     "3b-force-suspend-active-window": {
       "description": "__MSG_ext_cmd_force_suspend_active_window_description__"
