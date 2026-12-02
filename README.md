@@ -133,9 +133,9 @@ Dies ist ein persönlicher Fork, der dem Upstream täglich folgt und wenige, kla
 **Technik:** Die gesamte Fork-Logik liegt in `src/js/gsCustomSuspend.js`; Upstream-Dateien enthalten nur
 Ein-Zeilen-Hooks mit `[FORK]`-Marker (`grep -rn "\[FORK\]" src`). i18n nur `en` + `de`.
 
-**Aktueller Stand (02.12.2026):** Manifest **9.1.0.3** auf dem Arbeitsbranch
-`testing-bevor-merging-zu-eigen-+-mast`; Unit-Suite **45 Dateien / 602 Tests**, E2E **42/42**,
-`npm run lint:ci` grün (Legacy-Baseline 841), `npx grunt zip` baut `tms-9.1.0.3.zip`.
+**Aktueller Stand (02.12.2026):** Manifest **9.1.0.4** auf dem Arbeitsbranch `removing-stuff`;
+Unit-Suite **57 Dateien / 668 Tests**, E2E **42/42**, `npm run lint:ci` grün (Legacy-Baseline
+842), `npx grunt zip` baut `tms-9.1.0.4.zip`.
 
 **Dokumentation:** [`docs/README.md`](docs/README.md) – insbesondere
 [`PERSOENLICHE_AENDERUNGEN.md`](docs/PERSOENLICHE_AENDERUNGEN.md) (Katalog),

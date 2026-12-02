@@ -1,6 +1,6 @@
 # Testen (Fork)
 
-Stand 02.12.2026 · Manifest 9.1.0.3. Die Extension hat eine echte Unit-Suite (Vitest), dazu
+Stand 02.12.2026 · Manifest 9.1.0.4. Die Extension hat eine echte Unit-Suite (Vitest), dazu
 Lint-Gate, Build, einen echten Chrome-for-Testing-E2E-Lauf und eine manuelle Browser-Checkliste
 für alles, was nur im Browser sichtbar ist.
 
@@ -14,7 +14,7 @@ npx vitest run tests/gsUtils.cleanUrl.test.js   # eine Datei
 - Konfiguration: `vitest.config.mjs`, `environment: 'node'`, Setup `tests/setup/chrome-stub.js`.
 - Der Stub ist die **einzige** `chrome.*`-Attrappe. Er implementiert bewusst nur, was die Module
   beim Laden und in den Tests anfassen; ein nicht gestubbter Aufruf soll laut scheitern.
-- Aktueller Stand: **45 Dateien, 602 Tests, alle grün.** Die frühere Numeric-0-Abweichung
+- Aktueller Stand: **57 Dateien, 668 Tests, alle grün.** Die frühere Numeric-0-Abweichung
   in `gsTabSuspendManager.eligibility.test.js` ist mit der aktuellen Upstream-Semantik
   geschlossen; es bleibt keine bekannte rote Erwartung.
 
@@ -38,9 +38,9 @@ npm run lint:ci          # Gate: nur Verstöße, die nicht in lint-baseline.json
 npm run lint:baseline    # Baseline neu schreiben – nur bewusst, nach Fix-Runde/Regeländerung
 ```
 
-- `lint-baseline.json` friert **841** Bestandsverstöße als `file:line:rule` ein (neu erzeugt am
+- `lint-baseline.json` friert **842** Bestandsverstöße als `file:line:rule` ein (neu erzeugt am
   02.12.2026).
-- Aktueller Stand: `npm run lint` → **115 Errors, 753 Warnungen** (868 Probleme), alles
+- Aktueller Stand: `npm run lint` → **120 Errors, 749 Warnungen** (869 Probleme), alles
   vorbestehender Upstream-Backlog. `npm run lint:ci` ist **grün** (0 neue Verstöße).
   `tests/e2e/.tools/` (lokales Chrome for Testing) ist vom Lint-Lauf ausgenommen.
   Der rohe `lint`-Lauf bleibt rot, bis der Backlog abgebaut ist.
@@ -54,7 +54,7 @@ npx eslint src/js/gsUtils.js src/js/suspended.js tests/gsUtils.cleanUrl.test.js
 ## 3. Build
 
 ```sh
-npx grunt zip            # -> build/zip/tms-9.1.0.3.zip
+npx grunt zip            # -> build/zip/tms-9.1.0.4.zip
 ```
 
 Prüft gleichzeitig, dass die Grunt-Kopie alle Dateien findet und die String-Replaces laufen.

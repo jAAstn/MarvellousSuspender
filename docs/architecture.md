@@ -1,6 +1,6 @@
 # Architektur – The Marvellous Suspender (Fork)
 
-> **Stand:** 02.12.2026 · Manifest **9.1.0.3** · Branch `testing-bevor-merging-zu-eigen-+-mast`
+> **Stand:** 02.12.2026 · Manifest **9.1.0.4** · Branch `removing-stuff`
 > Upstream-Basis: `upstream/master` (`adebe431`, v9.1.0). Manifest V3,
 > `minimum_chrome_version: 110`.
 > Keine Build-Pipeline für den Code selbst – `src/` ist direkt als „Load unpacked“ ladbar.
@@ -11,7 +11,7 @@
 | Kontext | Einstieg | Module | Zweck |
 |---|---|---|---|
 | **Service Worker** | `js/background.js` | `tgs`, `gsTabSuspendManager`, `gsTabDiscardManager`, `gsTabCheckManager`, `gsSession`, `gsBackup`, `gsNewsFeed`, `gsPrecapture`, … | Event-Hub: alle `chrome.tabs/windows/alarms/commands/contextMenus`-Listener, Timer, Queues |
-| **Suspended-Platzhalter** | `suspended.html` / `js/suspended.js` | `gsFavicon`, `gsCustomSuspend`, `gsMascot` | Die Seite, die ein suspendierter Tab anzeigt; liest Titel/URL/Favicon aus dem URL-Hash |
+| **Suspended-Platzhalter** | `suspended.html` / `js/suspended.js` | `gsFavicon`, `gsMascot`, `gsTabState`, `gsFileAccess`, `gsFaviconHash`, `gsSessionId` | Die Seite, die ein suspendierter Tab anzeigt; liest Titel/URL/Favicon aus dem URL-Hash. `tgs`/`gsSession`/die Tab-Manager sind nicht mehr im Seitengraphen; Worker-Pfade holen sie über die von `tgs.js` gefüllte Registry, Seiten-Fallbacks nur per dynamischem Import. |
 | **Content Script** | `js/contentscript.js` | – | Meldet Formular-Eingaben, Scroll-Position, temporäre Pause; empfängt Init/Update |
 | **UI-Seiten** | `popup.html`, `options.html`, `history.html`, `recovery.html`, `debug.html`, `health.html`, `backup.html`, `shortcuts.html`, `about.html`, `news.html`, `permissions.html`, `update(d).html`, `restoring-window.html`, `broken.html` | jeweils `js/<name>.js` | Klassische Extension-Pages; importieren die gleichen ES-Module wie der SW (eigene Instanzen!) |
 
@@ -117,15 +117,15 @@ Fokus-Optionen einmal pro Lauf, cached `gsUtils.isBrowserInternalURL()` seine Re
 ## Build / Tooling
 
 - `npm test` – Vitest 5 (`vitest.config.mjs`, `environment: 'node'`), Setup
-  `tests/setup/chrome-stub.js`. **45 Dateien, 602 Tests, alle grün.** Die frühere
+  `tests/setup/chrome-stub.js`. **57 Dateien, 668 Tests, alle grün.** Die frühere
   Numeric-0-Abweichung ist inzwischen durch die Upstream-Semantik geschlossen.
 - `npm run test:e2e` – separater Chrome-for-Testing-Lauf (`vitest.e2e.config.mjs`, `tests/e2e/`),
   nicht Teil von `npm test`; zuletzt **42/42** grün (Chrome 157).
 - `npm run lint` – ESLint 9 flat config (`eslint.config.mjs`), Legacy-Backlog mit
-  **841** eingefrorenen Einträgen. `npm run lint:ci` ist grün; der rohe Lauf meldet weiterhin
-  **115 Errors, 753 Warnungen** (Stand 02.12.2026) und ist erwartungsgemäß rot.
+  **842** eingefrorenen Einträgen. `npm run lint:ci` ist grün; der rohe Lauf meldet weiterhin
+  **120 Errors, 749 Warnungen** (Stand 02.12.2026) und ist erwartungsgemäß rot.
 - `npm run check-locales` – vergleicht alle Locales mit `en`; Fork-Keys nur in `en`+`de` →
   16 Locales mit „11 missing“ erwartet (Exit 1, informativ).
 - `npx grunt zip` – kopiert `src/` nach `build/`, ersetzt Debug-Flags/OAuth-Secret, packt
-  `build/zip/tms-9.1.0.3.zip`.
+  `build/zip/tms-9.1.0.4.zip`.
 - Crowdin (`crowdin.yml`) für Übersetzungen; `l10n_master`-Branch im Upstream.

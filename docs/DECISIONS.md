@@ -15,7 +15,7 @@ jedes Feature einen Test.
 **Entscheidung:** Vitest 5 als Dev-Dependency, `vitest.config.mjs` mit `environment: 'node'`,
 Setup `tests/setup/chrome-stub.js`, Tests unter `tests/`. Der Stub ist explizit und wirft bei
 nicht gestubbten APIs laut, statt still No-ops zu liefern. E2E bleibt mit eigener Config getrennt.
-**Konsequenzen:** 45 Dateien / 602 Tests, in ~2 s lauffähig. Neue Fork-Logik wird testbar
+**Konsequenzen:** 57 Dateien / 668 Tests, in ~2 s lauffähig. Neue Fork-Logik wird testbar
 zugeschnitten (reine Helfer statt DOM-in-IIFE), so wie `gsUtils.cleanUrlForDisplay()` für die
 URL-Anzeige. Konfliktfläche mit Upstream ist gering, weil nur `package.json` und neue Dateien
 betroffen sind. Die frühere Numeric-0-Abweichung ist mit der aktuellen Upstream-Semantik

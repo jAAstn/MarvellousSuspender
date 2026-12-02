@@ -1,6 +1,6 @@
 # Issue: verbleibende `innerHTML`-Datenpfade
 
-> **Stand:** 02.12.2026 · Branch `testing-bevor-merging-zu-eigen-+-mast` · Manifest 9.1.0.3
+> **Stand:** 02.12.2026 · Branch `testing-bevor-merging-zu-eigen-+-mast` · Manifest 9.1.0.4
 > **Regel:** `AGENTS.md` verbietet Seiten-, Tab-, Backup- und Locale-Daten in
 > `innerHTML`/`outerHTML`/`insertAdjacentHTML`/`document.write`.
 > **Warum kein öffentliches GitHub-Issue:** `SECURITY.md` verlangt für Sicherheitsfunde den

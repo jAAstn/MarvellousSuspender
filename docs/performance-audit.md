@@ -1,14 +1,19 @@
 # Performance-Audit & Optimierungspotenzial
 
-> **Stand:** 02.12.2026 · Manifest 9.1.0.3 · Branch `testing-bevor-merging-zu-eigen-+-mast`
+> **Stand:** 02.12.2026 · Manifest 9.1.0.4 · Branch `removing-stuff`
 > Grundlage: Code-Analyse plus lokale Mikrobenchmarks der Cache-Pfade, seit 01.12.2026 auch ein
 > kleiner Chromium-Messlauf für H1/I3 (**N**). **Kein** Profiling der ganzen Extension: die Zahlen
 > gelten für den genannten Arbeitsschritt, nicht als Laufzeitversprechen für jeden Rechner.
 >
-> **Nachtrag 02.12.2026:** H4, H6 und H8 sind umgesetzt und getestet; H7, I1, I3, I4, I5,
-> J und K4/K5 bleiben offen. H9 entfällt: Die Battery-Unterstützung wurde entfernt.
-> `npm test` 602/602 (45 Dateien), E2E 42/42, `npm run lint:ci` grün (841 Baseline-Einträge
-> nach dem Re-Baseline), `npx grunt zip` baut `tms-9.1.0.3.zip`.
+> **Nachtrag 02.12.2026 (9.1.0.4):** Wellen 0–3 sind vollständig, Welle 4 (I5) ist
+> teilweise umgesetzt. Neu erledigt: I1 (WebP),
+> J1 (Snapshot-Cache), I3 (CSS-Split), H7 (Hotkey-Flag), K4/K5 (History/beforeunload) und
+> I5 (Modulgraph: 20 → 14 Module, 488,1 → 219,0 KiB). I4 bleibt offen (Legacy-Bildsatz),
+> der Rest von I5 (weitere `gsUtils`/`gsFavicon`-Auflösung) ist als Folgeschritt dokumentiert.
+> H9 entfällt: Die Battery-Unterstützung wurde entfernt. Schritt 10 (Idle-Suspend) ist bewusst
+> **nicht** umgesetzt, weil die neue `idle`-Permission laut CONTRIBUTING.md ein Issue braucht.
+> `npm test` 668/668 (57 Dateien), E2E 42/42, `npm run lint:ci` grün (842 Baseline-Einträge),
+> `npx grunt zip` baut `tms-9.1.0.4.zip` (1,81 MB statt 2,41 MB).
 >
 > **Nachtrag 01.12.2026:** zweiter vollständiger Durchgang über `src/js` und die Assets
 > (Abschnitte **H–M**). Damals: 591/591 Tests, 43 Dateien.
@@ -70,7 +75,7 @@ wäre ein Konsistenzrisiko ohne klaren Gewinn.
 Worst Case ~16 MB, realistisch < 1 MB.
 
 **Optionen, falls es stört:**
-1. Limit auf 4 KB senken (`FAVICON_MAX_LENGTH`, heute in `gsCustomSuspend.js:234`) – deckt fast
+1. Limit auf 4 KB senken (`FAVICON_MAX_LENGTH`, heute in `gsFaviconHash.js`) – deckt fast
 alle echten Favicons ab.
 2. Favicon in `gsIndexedDb.DB_FAVICON_META` unter der Original-URL ablegen statt in der URL.
    Nachteil: ein IndexedDB-Write pro Suspend im SW und ein Hook mehr. **Erst sinnvoll, wenn
@@ -314,6 +319,13 @@ setzt – das spart einen Read pro Wechsel. Der zweite Fokus-Map-Read bleibt: de
 bewusst, ob der Tab noch fokussiert ist, bevor er das Icon aktualisiert; ihn durch den eben
 geschriebenen Wert zu ersetzen würde das Icon eines inzwischen unfokussierten Tabs setzen.
 
+**Status (02.12.2026):** umgesetzt in `tgs.js`. `gsTriggerHotkeyUpdate` wird beim ersten
+Fokuswechsel lazy aus `chrome.storage.session` hydratisiert und danach als Modulvariable
+gelesen/geschrieben; `checkForTriggerUrls()` setzt sie direkt. Die Hydration ist bewusst lazy,
+weil ein Modul-IIFE beim Laden über den Importzyklus auf ein noch nicht initialisiertes
+`gsUtils.warning` traf. `tests/tgs.hotkeyTrigger.test.js` prüft genau einen Storage-Read und
+den Modulzustand im Fokuspfad.
+
 ### H8. App-Fenster-Prüfung kostet ein `chrome.windows.get` pro Kandidat
 
 **Ort:** `gsUtils.js:698-724` (`isTabInAppWindow`), Aufruf in
@@ -375,6 +387,13 @@ messbar. `img/legacy/` analog.
 **Wirkung:** Weniger Lesen, Parsen und Decodieren pro suspendiertem Tab. **Risiko:** rein
 visuell, Handcheck nötig.
 
+**Status (02.12.2026):** umgesetzt. `src/img/snoozy_tab.webp` (24.182 B) und
+`snoozy_tab_awake.webp` (34.414 B) ersetzen die vier SVGs (inklusive `legacy/`);
+`gsMascot.LEGACY_MAP`, `suspended.html` und `suspended.js` zeigen auf WebP. Das Zip schrumpft
+von 2,41 MB auf 1,81 MB. `tests/assets.mascotImages.test.js` prüft, dass die Quellen existieren
+und HTML/JS nur noch WebP referenzieren. Ein visueller Handcheck im Unpacked-Profil steht aus,
+weil die Dateien 1:1 aus dem zuvor gebauten Zip übernommen wurden.
+
 ### I2. Toter Update-Banner kostet einen zusätzlichen Bild-Fetch pro suspendiertem Tab
 
 **Ort:** Der frühere Block `#tmsUpdateAvailable` und `setUpdateBanner()` wurden entfernt;
@@ -410,6 +429,11 @@ die Seite in einem von sieben modellierten Zuständen treffen.
 
 **Risiko:** mittel (visuelle Regression), Aufwand mittel.
 **Messlauf (01.12.2026):** siehe **N**.
+**Status (02.12.2026):** umgesetzt. `css/base.css` (3.356 B) enthält Reset, Typografie,
+Buttons und Utilities; `style.css` (45.664 B) importiert sie für die übrigen Seiten, und
+`suspended.html` lädt nur `critical.css` + `suspended.css` + `base.css`. `suspended.css`
+importiert `tokens.css` nicht mehr doppelt. `tests/suspendedStyles.baseSplit.test.js` hält
+die Trennung und die Lade-Reihenfolge fest.
 
 ### I4. `img/legacy/` dupliziert 913 KiB
 
@@ -470,9 +494,31 @@ der hier skizzierten Stufen 1–4; realistisch bleiben 9–10 Module / ~140–16
 allein bringt weiterhin nichts. Ohne Stufe 3 bleibt `gsTabState.js` über
 `gsStorage → gsUtils` wieder am alten Graphen hängen – deshalb die Reihenfolge.
 
-**Wirkung:** Deutlich kleinerer Modul-Payload (Untergrenze: 8 statt 18 Module), dazu drei
-Extension-API-Aufrufe und vier Listener-Registrierungen weniger pro suspendiertem Tab; der
-stärkste Hebel bei vielen Tabs.
+**Status (02.12.2026, 9.1.0.4):** Die Kanten aus den Stufen 1, 2 und 5 sind gelöst, dazu die
+`gsUtils`-Kanten zu `tgs`/den Tab-Managern/`gsSession` und die Favicon-Hash-Kante. Gemessen mit
+`npm run measure:graph` (`scripts/measure-module-graph.mjs`):
+
+| Stand | Module | Quelltext |
+|---|---:|---:|
+| vorher (18-Modul-Zählung aus diesem Audit, nach Asset-/Refactor-Zwischenständen 20) | 20 | 488,1 KiB |
+| nachher | **14** | **219,0 KiB** |
+| Differenz | **−6** | **−55,1 %** |
+
+Verschwunden sind `tgs.js` (116,9 KiB), `gsSession.js` (45,1 KiB), `gsTabSuspendManager.js`
+(37,6 KiB), `gsTabCheckManager.js` (32,9 KiB), `gsTabQueue.js` (22,9 KiB) und
+`gsPrecapture.js` (10,5 KiB). Neu im Graphen sind die kleinen Helfer `gsTabState.js` (7,5 KiB),
+`gsFileAccess.js` (2,8 KiB), `gsFaviconHash.js` (1,3 KiB) und `gsSessionId.js` (0,9 KiB).
+Größte verbleibende Posten: `gsUtils.js` (78,8 KiB), `gsIndexedDb.js` (30,6 KiB),
+`gsStorage.js` (23,8 KiB) und `gsFavicon.js` (21,7 KiB). Ein weiterer Schnitt müsste die
+URL-/String-Helfer aus `gsUtils` und die Favicon-Aufrufe der Seite aus `gsFavicon` lösen; das
+ist bewusst ein eigener Folgeschritt, weil er die Suspended-Seite und `gsStorage` gemeinsam
+berührt. Die 8-Modul-Untergrenze bleibt daher unerreicht, aber der größte Hebel ist gehoben.
+
+**Wirkung:** Deutlich kleinerer Modul-Payload (20 → 14 Module, 488,1 → 219,0 KiB). Die
+Extension-API-Aufrufe und Listener aus `gsFileAccess` bleiben pro Kontext bestehen: der
+State wird weiterhin beim Laden aufgelöst, damit `isBlockedFileTab()` synchron antworten
+kann. Der Gewinn dieser Runde ist der Modul-Payload, nicht eine reduzierte API-Zahl; ein
+lazy Start wäre ein eigener, sorgfältig zu testender Schritt.
 **Aufwand/Risiko:** groß – mehrere PRs, Stufe 4 allein bringt nichts und gehört erst nach 1–3.
 Jede Stufe hält das Verhalten gleich und läuft gegen die bestehenden Tests.
 
@@ -499,6 +545,21 @@ O(n)-Snapshot pro Sekunde mit doppelter I/O.
 Browser, (3) senkt die Frequenz bei Tab-Gewitter. Crash-Recovery verliert weiterhin höchstens
 Sekunden.
 
+**Status (02.12.2026):** Stufe 1 und 2 sind umgesetzt (`gsIndexedDb.updateSession`): die
+Row-ID und eine Signatur ohne `id`/`date` werden pro Session gecacht. Unveränderte
+**Current-Session**-Snapshots (die der Background besitzt) überspringen Read und Write;
+gespeicherte Sessions (`_`-Präfix) werden immer geschrieben, weil die History-Seite sie in
+einem anderen Kontext bearbeitet. Delete, Clear, Trim und ein fehlgeschlagener Write
+invalidieren den Cache. Stufe 3 (Debounce 3–5 s) bleibt bewusst offen, weil sie die
+Crash-Recovery weiter verzögert und nicht Teil dieser Welle war.
+`tests/gsIndexedDb.updateSession.test.js` deckt den unveränderten Snapshot, die
+Änderungssignatur, den immer schreibenden Saved-Session-Pfad und alle Invalidierungspfade ab.
+
+**Bekannte Grenze:** Der Skip gilt nur für Current-Session-Snapshots, die der Background
+schreibt; die Row-ID wird auch für gespeicherte Sessions weiterverwendet. Ein
+kontextübergreifendes Revisionssignal für alle Session-Zeilen wäre ein weiterer Ausbau,
+kostet aber einen Storage-Read pro Snapshot und wurde bewusst nicht in diese Welle gelegt.
+
 **Nebenposten (optional):** `trimLogEntries()` öffnet IndexedDB bei jedem SW-Wake nur für einen
 `count()` (`background.js:1060-1066`). Trim nur per Alarm oder bei Session-Flag laufen lassen.
 
@@ -521,12 +582,20 @@ Die beiden anderen Bugs dieses Durchgangs stehen bei **H3** (Alarm-Sweep) und **
   verdrahtet, die Seite bleibt also bedienbar; es bleiben eine unbehandelte Rejection und eine
   leere Migrate-Liste. Fix: Tabs ohne `url` überspringen, Parsen in `try/catch`. Sauber testbar,
   wenn das Sammeln in einen Helfer (`collectForeignSuspenders(tabs)`) wandert.
+  **Status (02.12.2026):** umgesetzt. `gsHistoryMigration.collectForeignSuspenders()` sammelt
+  die Tabs, überspringt fehlende/leere URLs und parst in `try/catch`; `history.js` nutzt nur
+  noch diesen Helfer. `tests/gsHistoryMigration.test.js` deckt fehlende URL, kaputte URL,
+  ZeroRAM-Erkennung, bekannte Fremd-IDs und die eigene Extension-ID ab.
 - **K5: `beforeunload` macht wieder zwei Storage-Reads** (`suspended.js:242-273`); der Kommentar
   darüber behauptet „~4 → 1 Hop“. Im Default (`_reloadUnsuspendBackground === false`) läuft
   `await tgs.isCurrentFocusedTab(tab)` – zwei `chrome.storage.session.get` genau in dem Handler,
   der laut Kommentar keine Hops mehr machen darf und in dem bei Reload-Bursts Unsuspends
   verloren gingen. Fix: Fokus beim `initTab()` einmal auflösen und als Modulzustand führen (wie
   `_reloadUnsuspendBackground`) oder `tab.active` aus dem mitgegebenen Snapshot nutzen.
+  **Status (02.12.2026):** umgesetzt. `_tabIsVisible` wird beim Laden aus `document.hidden`
+  gesetzt und bei `visibilitychange` synchron aktualisiert; der Unload-Handler macht nur noch
+  den einen `setTabStatePropForTabId()`-Write. `tests/suspendedPage.unloadFocus.test.js` prüft,
+  dass kein `isCurrentFocusedTab` und kein zusätzlicher Storage-Await im Handler steht.
 
 ---
 
@@ -613,9 +682,9 @@ der Messauflösung. Die 100-Dokument-Zeile ist eine Extrapolation, kein gemessen
 mit 100 Tabs. Die Zahlen stützen die Struktur-Aussagen, ersetzen aber kein Profiling der ganzen
 Extension: Netzwerk-/Disk-Latenz, Renderer-Start und Chrome-internes Caching sind nicht enthalten.
 
-**Verifikation (02.12.2026):** `npm test` 602/602 grün (45 Dateien), E2E 42/42,
-`npm run lint:ci` grün (841 Baseline-Einträge), `npx grunt zip` baut
-`build/zip/tms-9.1.0.3.zip`.
+**Verifikation (02.12.2026, 9.1.0.4):** `npm test` 668/668 grün (57 Dateien), E2E 42/42,
+`npm run lint:ci` grün (842 Baseline-Einträge), `npx grunt zip` baut
+`build/zip/tms-9.1.0.4.zip` (1.807.455 B).
 
 **Hinweis:** Ältere Verifikationsläufe vor dem 02.12.2026 sind überholt; maßgeblich ist der aktuelle Block oben.
 
@@ -631,39 +700,40 @@ Extension: Netzwerk-/Disk-Latenz, Renderer-Start und Chrome-internes Caching sin
 | 4 | **H3** Alarm-Sweep sequenzieren, per-Tab-Clear sparen | 🅄 | klein | hoch | **erledigt** |
 | 5 | **H5** Tab-State batchen und Writes awaiten | 🅄 | mittel | hoch | **teilweise** (a erledigt; b offen) |
 | 6 | **H1** Favicon-Fingerprint im Cache statt Neu-Encode | 🅄 | klein–mittel | hoch | **erledigt** (01.12.2026); Messlauf **N** |
-| 7 | **I1** Snoozy-SVGs durch WebP ersetzen | 🅵 | klein | mittel | offen (neu) |
+| 7 | **I1** Snoozy-SVGs durch WebP ersetzen | 🅵 | klein | mittel | **erledigt** (02.12.2026) |
 | 8 | **I2** toten Update-Banner entfernen | 🅵 | klein | mittel | umgesetzt, Handcheck offen |
-| 9 | **J1** Session-Snapshot: Read sparen, Signatur, Debounce | 🅄 | klein–mittel | mittel | offen (erweitert D) |
-| 10 | **I5** Modulgraph entkoppeln (Stufen 1–5, eigene PRs) | 🅄 | groß | hoch | offen (neu) |
+| 9 | **J1** Session-Snapshot: Read sparen, Signatur, Debounce | 🅄 | klein–mittel | mittel | **Stufen 1–2 erledigt**; Debounce offen |
+| 10 | **I5** Modulgraph entkoppeln (Stufen 1–5, eigene PRs) | 🅄 | groß | hoch | **14 Module / 219,0 KiB** (02.12.2026); Rest offen |
 | 11 | **H9** Offscreen-Dokument nur bei Bedarf erzeugen | 🅵 | mittel | mittel | entfällt (Battery entfernt) |
 | 12 | **H4/H8** invariante Reads hoisten, Fenstertyp cachen | 🅄 | mittel | mittel | **H4/H8 erledigt** (02.12.2026) |
-| 13 | **H6/H7** RegExp cachen, einen Fokus-Hop sparen | 🅄 | klein | mittel | **H6 erledigt**; H7 offen |
-| 14 | **I3** `style.css` für die Suspended-Seite schneiden | 🅵 | mittel | mittel | offen; Messlauf **N** |
-| 15 | **K3/K4/K5** Debounce, History-URL, beforeunload | 🅄/🅵 | klein | mittel | **K3 erledigt**; K4/K5 offen |
-| 16 | `FAVICON_MAX_LENGTH` (`gsCustomSuspend.js:234`) auf 4 KB oder Cache statt URL | 🅵 | klein | klein | offen |
+| 13 | **H6/H7** RegExp cachen, einen Fokus-Hop sparen | 🅄 | klein | mittel | **H6/H7 erledigt** (02.12.2026) |
+| 14 | **I3** `style.css` für die Suspended-Seite schneiden | 🅵 | mittel | mittel | **erledigt** (02.12.2026); Messlauf **N** |
+| 15 | **K3/K4/K5** Debounce, History-URL, beforeunload | 🅄/🅵 | klein | mittel | **alle erledigt** (02.12.2026) |
+| 16 | `FAVICON_MAX_LENGTH` (`gsFaviconHash.js`) auf 4 KB oder Cache statt URL | 🅵 | klein | klein | offen |
 | 17 | History-Retry nur für frisch suspendierte Tabs | 🅵 | klein | klein | offen, erst messen |
 | 18 | **I4** Legacy-Bildsatz zusammenlegen | 🅵 | klein | klein | offen (neu) |
 | 19 | `no-undef` in `options.js` gegen aktuellen Code prüfen | 🅄 Issue | – | Korrektheit | offen |
 
 **Status „erledigt“** heißt: Code und Tests sind da. Der von AGENTS.md verlangte Handcheck der
-Suspended-Seite (I2) und ein grüner `npm run lint`-Lauf stehen weiterhin aus; siehe die
-Verifikation in **N**.
+Suspended-Seite (I1/I2/I3) und ein grüner roher `npm run lint`-Lauf stehen weiterhin aus; siehe
+die Verifikation in **N**. `npm run lint:ci` ist grün.
 
 ### Empfohlene Wellen
 
 - **Welle 1 (klein, gut abgrenzbar, hoher Hebel):** H2, H3, K3, I2, dazu H6 und I1.
-  **Stand 02.12.2026:** H2, H3, K3, I2 und H6 sind umgesetzt; offen ist I1.
-  Je eine PR, jede mit einem Test nach AGENTS.md; I1 ist nutzersichtbar und braucht
-  zusätzlich den Handcheck in Chrome.
-- **Welle 2 (Kernpfade):** H5, H1, J1. **Stand 01.12.2026:** H5 ist innerhalb eines Kontexts
-  umgesetzt (der kontextübergreifende Race bleibt offen), H1 ist umgesetzt, J1 ist offen und
-  braucht einen Test, der den doppelten Snapshot reproduziert.
-- **Welle 3 (Feinschliff):** H9, H4, H8, H7, I3, K4, K5. **Stand 02.12.2026:** H4 und H8
-  sind umgesetzt; H9 ist entfallen (Battery entfernt), offen sind H7, I3, K4 und K5.
-  I3 braucht einen Handcheck und ist gemessen (**N**).
-- **Welle 4 (Refactor-Serie, eigene Issues):** I5 in den Stufen 1–5. Erst nach den Wellen 1–3
-  anfangen, weil deren Fixes dieselben Dateien berühren; jede Stufe eine PR, keine Stufe allein
-  mehr als „Facade verschieben“ verkaufen.
+  **Stand 02.12.2026:** H2, H3, K3, I2, H6 und I1 sind umgesetzt; I1 braucht noch den
+  visuellen Handcheck in Chrome.
+- **Welle 2 (Kernpfade):** H5, H1, J1. **Stand 02.12.2026:** H5 ist innerhalb eines Kontexts
+  umgesetzt (der kontextübergreifende Race bleibt offen), H1 ist umgesetzt, J1 ist mit den
+  Stufen 1–2 umgesetzt; nur der längere Debounce bleibt offen.
+- **Welle 3 (Feinschliff):** H9, H4, H8, H7, I3, K4, K5. **Stand 02.12.2026:** H4, H8, H7,
+  I3, K4 und K5 sind umgesetzt; H9 ist entfallen (Battery entfernt). I3 ist gemessen (**N**)
+  und braucht noch den visuellen Handcheck.
+- **Welle 4 (Refactor-Serie, eigene Issues):** I5 in den Stufen 1–5. **Stand 02.12.2026:**
+  Stufen 1, 2, 5 sowie die `gsUtils`-/Favicon-Kanten sind umgesetzt und gemessen
+  (20 → 14 Module, 488,1 → 219,0 KiB). Die restliche Auflösung von `gsUtils`/`gsFavicon`
+  bleibt ein eigener Folgeschritt; Idle-Suspend (Schritt 10) ist wegen der fehlenden
+  Issue-Freigabe für die `idle`-Permission nicht umgesetzt.
 
 **Nicht vergessen:** jede verhaltensändernde Maßnahme braucht eine Zeile unter `## [Unreleased]`
 in `CHANGELOG.md`; I1 und I2 sind nutzersichtbar, I3/I4 sind bei korrekter Umsetzung unsichtbar

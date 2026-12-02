@@ -1,31 +1,37 @@
 # Roadmap (Fork)
 
 Priorität: 🔴 bald · 🟡 sinnvoll · 🟢 nice-to-have · ⚪ Idee
-Stand 02.12.2026 · Manifest 9.1.0.3 · Branch `testing-bevor-merging-zu-eigen-+-mast`
+Stand 02.12.2026 · Manifest 9.1.0.4 · Branch `removing-stuff`
 
 ## Offen aus dem aktuellen Stand
 
 - 🔴 **Fehlenden Upstream-Commit einmergen:** `upstream/master` steht auf `adebe431`
   (12.11.2026); der Arbeitsbranch ist 133 Commits voraus, aber einen Upstream-Commit dahinter.
   Vor dem nächsten Release den Merge nach [UPSTREAM_UPDATE.md](UPSTREAM_UPDATE.md) fahren.
+- 🟡 **Handcheck der Suspended-Seite nach I1/I3:** WebP-Maskottchen und der CSS-Split sind
+  test- und messgestützt, aber noch nicht im Unpacked-Profil angesehen (siehe [TESTING.md](TESTING.md)).
 - 🟡 **Manueller Handtest im Unpacked-Profil** nach [TESTING.md](TESTING.md) für die UI-Punkte,
-  die der E2E-Lauf nicht abdeckt (Custom-Times, Favicon, ZeroRAM, Kontextmenü, I3 sobald
-  umgesetzt).
+  die der E2E-Lauf nicht abdeckt (Custom-Times, Favicon, ZeroRAM, Kontextmenü, Options-Suche,
+  History-Filter, Auto-Suspend-Pause, Deep-Links).
 - 🟡 **`externally_connectable` im Manifest festlegen**: `onMessageExternal` akzeptiert aktuell
   Messages von jeder anderen Extension. Entweder gewünschte Sender-IDs whitelisten oder den
   Listener entfernen, falls keine externe Nutzung geplant ist.
-- 🟡 **„Test list“-Button für Custom-Times** analog zu Whitelist/Always-Suspend
-  (`testWhitelistBtn`-Pattern in `options.js`): zeigt, welche offenen Tabs von welcher Regel mit
-  welchen Minuten getroffen werden. Rein additiv.
-- 🟡 **Performance-Audit-Welle 3 fortsetzen**: H7 (Hotkey-Trigger), I1 (Snoozy-Bilder),
-  I3 (`style.css` für die Suspended-Seite schneiden), J1 (Session-Snapshots), K4/K5.
-  Details und Messungen: [performance-audit.md](performance-audit.md).
-- 🟢 **I5-Modulgraph entkoppeln** (Stufen 1–5, eigene PRs): größter Hebel bei vielen
-  suspendierten Tabs, aber erst nach den kleineren Hot-Path-Fixes. Stufen 1–2 allein bringen
-  auf der Suspended-Seite messbar nichts (0 KiB); die Entkopplung beginnt mit Stufe 3.
+- ✅ **„Test list“-Button für Custom-Times** – zeigt die passenden offenen Tabs, die Minuten
+  und die verworfenen ungültigen Zeilen (02.12.2026).
+- 🟢 **I5-Rest:** `gsUtils` (78,8 KiB) und `gsFavicon` (21,7 KiB) aus dem Suspended-Graphen
+  lösen; der erreichte Stand ist 14 Module / 219,0 KiB. Details und Messungen:
+  [performance-audit.md](performance-audit.md).
+- ⚪ **Idle-/Lock-Suspend (Schritt 10):** bewusst nicht umgesetzt, weil die neue
+  `idle`-Permission nach CONTRIBUTING.md zuerst ein Issue braucht. Idee und Umfang stehen in
+  [performance-audit.md](performance-audit.md) (Abschnitt L).
 
 ## Erledigt
 
+- ✅ **Performance- und QoL-Welle 9.1.0.4** – WebP-Maskottchen, Session-Snapshot-Cache,
+  CSS-Split, Options-Suche, Status-Deep-Links, Hotkey-/beforeunload-/History-Fixes,
+  globale Auto-Suspend-Pause, History-Filter und I5-Modulgraph (20 → 14 Module,
+  488,1 → 219,0 KiB); Details in [performance-audit.md](performance-audit.md) und
+  [PERSOENLICHE_AENDERUNGEN.md](PERSOENLICHE_AENDERUNGEN.md) (02.12.2026).
 - ✅ **Battery-Unterstützung komplett entfernt** – Offscreen-Dokument, `offscreen`-Permission,
   beide Battery-Optionen, `isCharging`-Pfade in Tabs/Popup/Debug und die zugehörigen Tests;
   auf einem Desktop ohne Akku gibt es damit keine battery-bedingte Blockade der automatischen
@@ -47,13 +53,13 @@ Stand 02.12.2026 · Manifest 9.1.0.3 · Branch `testing-bevor-merging-zu-eigen-+
 - ✅ **`innerHTML`-Datenpfade geschlossen** – `setUrl`, `sessionTitle`, `setTitle`, `setReason`
   und `createEl` schreiben Text; Bewertung und Restfälle in
   [ISSUE-innerhtml.md](ISSUE-innerhtml.md).
-- ✅ **Unit-Tests** – Vitest-Suite mit **45 Dateien/602 Tests, alle grün** (02.12.2026); die
+- ✅ **Unit-Tests** – Vitest-Suite mit **57 Dateien/668 Tests, alle grün** (02.12.2026); die
   frühere Numeric-0-Erwartung ist geschlossen.
 - ✅ **E2E-Suite** – **42/42** in Chrome for Testing 157, inklusive Reload-Unsuspend,
   Platzhalter-History, Scroll-Restore, `autoDiscardable`, Popup und Security-Fällen.
-- ✅ **CI + Lint-Baseline** – `npm run lint:ci` grün; Baseline am 02.12.2026 auf **841**
-  Einträge aktualisiert, `tests/e2e/.tools` ausgenommen. Der rohe `npm run lint` bleibt mit
-  **115 Errors/753 Warnungen** als Upstream-Backlog rot.
+- ✅ **CI + Lint-Baseline** – `npm run lint:ci` grün; Baseline am 02.12.2026 auf **842**
+  Einträge aktualisiert (Zeilenshifts durch I5, keine neuen Regeln in neuem Code),
+  `tests/e2e/.tools` ausgenommen. Der rohe `npm run lint` bleibt als Upstream-Backlog rot.
 - ✅ **Promise-Executoren** – alle 12 `new Promise(async …)`-Stellen eliminiert (19.09.2026).
 - ✅ **Tab-Strip-Kontextmenü** – wieder aktiv, Chrome-<150-Guard per `try/catch`
   (28.10.2026, `f95d6b11`).
@@ -89,7 +95,7 @@ Stand 02.12.2026 · Manifest 9.1.0.3 · Branch `testing-bevor-merging-zu-eigen-+
 
 ## Lint & CI-Pflege
 
-- 🟢 **Lint-Backlog abbauen** (841 eingefrorene Verstöße): die Warnungen sind großteils
+- 🟢 **Lint-Backlog abbauen** (842 eingefrorene Verstöße): die Warnungen sind großteils
   `--fix`-bar; nach jeder Fix-Runde die Baseline per `npm run lint:baseline` schrumpfen lassen.
 - 🟢 **`no-floating-promises` / `no-misused-promises` reaktivieren**: in `eslint.config.mjs` als
   TODO markiert; mit der Baseline-Mechanik gefahrlos einschaltbar.

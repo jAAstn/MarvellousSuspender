@@ -1,34 +1,43 @@
 # Katalog der persönlichen Änderungen
 
-> **Stand:** 02.12.2026 · Basis: `upstream/master` (Commit `adebe431`, v9.1.0), Manifest **9.1.0.3**
-> · Branch `testing-bevor-merging-zu-eigen-+-mast`
-> **Prinzip:** Alle Fork-Logik lebt in **einem** eigenen Modul `src/js/gsCustomSuspend.js`.
-> Upstream-Dateien enthalten nur minimale Hooks, jede Zeile ist mit `// [FORK]` (JS/CSS)
-> bzw. `<!-- [FORK] -->` (HTML) markiert.
+> **Stand:** 02.12.2026 · Basis: `upstream/master` (Commit `adebe431`, v9.1.0), Manifest **9.1.0.4**
+> · Branch `removing-stuff`
+> **Prinzip:** Die Kern-Fork-Logik lebt in `src/js/gsCustomSuspend.js`; seit 9.1.0.4 kommen
+> kleine, klar abgegrenzte Helfer (`gsOptionsSearch`, `gsStatusLinks`, `gsHistoryFilter`,
+> `gsHistoryMigration`) dazu. Upstream-Dateien enthalten nur minimale Hooks, jede Zeile ist mit
+> `// [FORK]` (JS/CSS) bzw. `<!-- [FORK] -->` (HTML) markiert.
 > `grep -rn "\[FORK\]" src` listet **alle** Berührungspunkte → Pflicht-Check nach jedem Upstream-Merge
 > (siehe [UPSTREAM_UPDATE.md](UPSTREAM_UPDATE.md)).
 
-## Übersicht der Hooks (40 Vorkommen außerhalb des Moduls, 42 Vorkommen gesamt)
+## Übersicht der Hooks (70 Vorkommen außerhalb des Moduls, 72 Vorkommen gesamt)
+
+> Stand 02.12.2026, `grep -rn "\[FORK\]" src` (nur JS/CSS/HTML). Die Zählung umfasst auch
+> die neuen QoL-Module; sie ist bei jeder Welle nachzuziehen.
 
 | Datei | Anzahl | Was |
 |---|---|---|
-| `src/js/gsTabSuspendManager.js` | 6 | Import, 2× `favIconUrl`, History-Cleanup, Eligibility-Override |
-| `src/js/tgs.js` | 4 | Import, Timer-Override, Status-Override, History-Retry |
+| `src/js/options.js` | 9 | Custom-Times, Suchleiste, Deep-Link-Highlight, Never-Suspend-Picker |
+| `src/js/history.js` | 8 | Filter, Migration, ZeroRAM-Erkennung, Import/Export |
+| `src/js/tgs.js` | 7 | Import, Timer-/Status-Override, Pause-Gates, History-Retry |
+| `src/js/gsTabSuspendManager.js` | 7 | Import, `favIconUrl`, History-Cleanup, Eligibility-/Pause-Override |
+| `src/js/background.js` | 6 | Pause-Message, Never-Suspend-Gruppe, externer Listener, Alarm-Ende |
+| `src/js/popup.js` | 5 | Pause-Toggle, `getSuspendTimeDetail()`, Deep-Link |
 | `src/js/gsUtils.js` | 4 | Import, `generateSuspendedUrl(…, favIconUrl)`, Settings-Change-Trigger |
-| `src/js/suspended.js` | 3 | Import, `getPassthroughFaviconMeta()`, Aufruf in `initTab()` |
-| `src/js/options.js` | 3 | `elementPrefMap.customSuspendTimes`, Aufruf + Funktion `renderNeverSuspendGroupPicker()` |
-| `src/js/popup.js` | 3 | Import, `getSuspendTimeDetail()`, Aufruf in `setStatus()` |
-| `src/js/gsStorage.js` | 2 | Key `CUSTOM_SUSPEND_TIMES` + Default `''` |
-| `src/js/background.js` | 2 | Message-Case `addNeverSuspendGroup`, externer Message-Listener (detached-IIFE-Rewrite) |
-| `src/js/history.js` | 2 | Import, `knownExtensions[ZeroRAM]` |
-| `src/js/historyUtils.js` | 2 | Import, ZeroRAM-Konvertierung in `migrateTabs()` |
-| `src/options.html` | 2 | Textarea-Block, Gruppen-Picker-Block |
 | `src/js/health.js` | 3 | Import, `shouldIgnoreDiscardedGroupedTabs()`-Aufruf, Scan-Flag |
-| `src/js/gsTabDiscardManager.js` | 1 | `favIconUrl` durchreichen |
+| `src/js/gsTabDiscardManager.js` | 3 | `favIconUrl` durchreichen, Pause-Gate |
+| `src/options.html` | 2 | Textarea-, Such- und Gruppen-Picker-Blöcke |
+| `src/js/suspended.js` | 2 | Favicon-Hash, WebP-Maskottchen |
+| `src/js/historyUtils.js` | 2 | Import, ZeroRAM-Konvertierung in `migrateTabs()` |
+| `src/js/gsStorage.js` | 2 | Key `CUSTOM_SUSPEND_TIMES` + Default `''` |
+| `src/js/gsCustomSuspend.js` | 2 | im Modul selbst (nicht Teil der 70 außerhalb) |
+| `src/css/style.css` | 2 | `.tabGroupPicker`, Suchleisten |
+| `src/css/popup.css` | 2 | `.statusTimeDetail`, Pause-Toggle |
+| `src/js/gsStatusLinks.js` | 1 | Status → Options-Anker |
+| `src/js/gsOptionsSearch.js` | 1 | Options-Filter |
+| `src/js/gsHistoryFilter.js` | 1 | Session-Suchtext |
+| `src/js/gsHistoryMigration.js` | 1 | Fremd-Suspender sammeln |
 | `src/js/gsSession.js` | 1 | `favIconUrl` durchreichen |
-| `src/css/style.css` | 1 | `.tabGroupPicker` |
-| `src/css/popup.css` | 1 | `.statusTimeDetail` |
-| `src/js/gsCustomSuspend.js` | 2 | im Modul selbst (nicht Teil der 40 außerhalb) |
+| `src/history.html` | 1 | Suchleiste |
 | `src/_locales/en/messages.json` | 11 Keys | (nicht markiert – JSON erlaubt keine Kommentare) |
 | `src/_locales/de/messages.json` | 11 Keys | dito |
 | `.gitignore` | 1 | `!/docs` – Upstream ignoriert `/docs`, der Fork versioniert es (Zeile am Dateiende) |
@@ -352,13 +361,16 @@ Seit dem 27./28.10.2026 gibt es eine echte Suite statt Nur-Smoke-Test:
 - `vitest.config.mjs`: `environment: 'node'`, `tests/**/*.test.js`, Setup
   `tests/setup/chrome-stub.js`. Der Stub implementiert nur die APIs, die die Module beim Laden
   und in den Tests wirklich anfassen; alles andere bleibt absichtlich `undefined`.
-- **45 Dateien, 602 Tests, alle grün**, Schwerpunkt: Suspended-URL-Format, Whitelist-/Listen-Caches,
-  Queue, Session-Restore, Suspension-Eligibility, Kontextmenü, Storage-Optionen, Hot-Path-Caches.
+- **57 Dateien, 668 Tests, alle grün** (02.12.2026), Schwerpunkt: Suspended-URL-Format,
+  Whitelist-/Listen-Caches, Queue, Session-Restore, Suspension-Eligibility, Kontextmenü,
+  Storage-Optionen, Hot-Path-Caches, Options-Suche, History-Filter, Auto-Suspend-Pause und
+  Modulgraph-Helfer.
 - **E2E:** `tests/e2e/` (`npm run test:e2e`), 42 Tests in Chrome for Testing 157, nicht Teil
   von `npm test`; zuletzt 42/42 grün inklusive Reload-Unsuspend, Platzhalter-History und
   Custom-0-Popup.
-- **Lint:** `npm run lint:ci` grün mit 841 Baseline-Einträgen; der rohe `npm run lint` bleibt
-  mit 115 Errors/753 Warnungen als Upstream-Backlog rot.
+- **Lint:** `npm run lint:ci` grün mit 842 Baseline-Einträgen (Zeilenshifts durch den
+  I5-Umbau; neuer Code wurde vor dem Re-Baseline bereinigt); der rohe `npm run lint` bleibt als
+  Upstream-Backlog rot (120 Errors/749 Warnungen).
 
 ---
 
@@ -412,3 +424,121 @@ fehlender Container).
 Das war die letzte Stelle, an der die History-Seite überhaupt noch encodiert hat: Labels aus
 `messages.json`, Tab-Titel und Gruppennamen sind Text. Der Session-Test lässt `innerHTML` jetzt
 werfen, damit ein Rückfall in den Markup-Pfad sofort auffällt.
+
+---
+
+## 20. Performance- und QoL-Welle 9.1.0.4
+
+Alle zehn geplanten Schritte wurden in der empfohlenen Reihenfolge bearbeitet. Schritt 9 (I5)
+ist **teilweise** umgesetzt: der Modulgraph fällt von 20 auf 14 Module, die vollständige
+Auflösung von `gsUtils`/`gsFavicon` bleibt ein Folgeschritt. Schritt 10 (Idle-Suspend) ist
+bewusst offen, weil die neue `idle`-Permission ein Issue braucht.
+
+### 20.1 WebP-Maskottchen (Schritt 0 / I1)
+
+`src/img/snoozy_tab.webp` (24.182 B) und `src/img/snoozy_tab_awake.webp` (34.414 B) ersetzen die
+vier SVGs, die je ein base64-512×512-PNG enthielten. `img/legacy/` enthält identische Kopien für
+die Legacy-Option; `gsMascot.LEGACY_MAP`, `suspended.html` und `suspended.js` referenzieren nur
+noch WebP. Das Zip schrumpft von 2,41 MB (9.1.0.3) auf 1,81 MB (9.1.0.4). Test:
+`tests/assets.mascotImages.test.js`.
+
+### 20.2 Session-Snapshot-Cache (Schritt 1 / J1)
+
+`gsIndexedDb.updateSession()` cacht Row-ID und eine Signatur der Session ohne `id`/`date`.
+Unveränderte **Current-Session**-Snapshots des Backgrounds überspringen Read und Write;
+gespeicherte Sessions (`_`-Präfix) werden immer geschrieben, weil die History-Seite sie in
+einem anderen Kontext bearbeitet. Delete, Clear, Trim und fehlgeschlagene Writes invalidieren
+den Cache. Stufe 3 (Debounce 3–5 s) bleibt offen. Test:
+`tests/gsIndexedDb.updateSession.test.js`.
+
+### 20.3 Custom-Times-Editor (Schritt 2 / Q1)
+
+`parseCustomSuspendTimesDetailed()` liefert zusätzlich `invalidLines` mit Grund;
+`getCustomSuspendRuleForUrl()` findet die erste passende Regel. Die Options-Textarea zeigt,
+wie viele Zeilen verworfen wurden, und der Test-Dialog listet die passenden offenen Tabs plus
+die ungültigen Zeilen. Neue Locale-Keys stehen nur in `en`; andere Sprachen fallen auf
+Englisch zurück, bis Crowdin nachzieht. Test:
+`tests/gsCustomSuspend.customTimesEditor.test.js`.
+
+### 20.4 CSS-Split (Schritt 3 / I3)
+
+`css/base.css` (3.356 B) enthält Reset, Typografie, Buttons und Utilities. `style.css`
+(45.664 B) importiert sie für Options-, History-, Popup- und Debug-Seite; `suspended.html` lädt
+nur `critical.css` + `suspended.css` + `base.css`, und `suspended.css` importiert `tokens.css`
+nicht mehr doppelt. Test: `tests/suspendedStyles.baseSplit.test.js`.
+
+### 20.5 Options-Suche (Schritt 4 / Q4)
+
+`gsOptionsSearch.js` filtert die Einstellungsliste nach Titel, Hinweis und Control-Text.
+Trefferlose Zeilen werden über `.searchHidden` ausgeblendet, Abschnittsüberschriften bleiben
+nur mit sichtbaren Kindern stehen; Escape leert die Suche. Test:
+`tests/gsOptionsSearch.test.js`.
+
+### 20.6 Status-Deep-Links (Schritt 5 / Q5)
+
+`gsStatusLinks.js` ordnet Status und Suspend-Grund dem verantwortlichen Options-Anker zu. Das
+Popup verlinkt bei „Why?“ direkt dorthin; `options.js` liest den Hash, scrollt die Zeile in den
+Sichtbereich und hebt sie kurz hervor. Test: `tests/gsStatusLinks.test.js`.
+
+### 20.7 Kleine Hot-Path-Fixes (Schritt 6 / H7, K5, K4)
+
+- H7: `gsTriggerHotkeyUpdate` lebt als lazy hydratisierte Modulvariable in `tgs.js`, nicht mehr
+  als Read pro Tab-Wechsel (`tests/tgs.hotkeyTrigger.test.js`).
+- K5: `suspended.js` hält `_tabIsVisible` synchron über `visibilitychange`; der `beforeunload`-
+  Handler awaitet keine Fokus-Reads mehr (`tests/suspendedPage.unloadFocus.test.js`).
+- K4: `gsHistoryMigration.collectForeignSuspenders()` überspringt Tabs ohne URL und parst in
+  `try/catch`; `history.js` nutzt den Helfer (`tests/gsHistoryMigration.test.js`).
+
+### 20.8 Globale Auto-Suspend-Pause (Schritt 7 / Q3)
+
+`gsCustomSuspend.pauseAutoSuspend(minutes)` schreibt `gsAutoSuspendPausedUntil` in
+`chrome.storage.session` und legt den Alarm `tms-auto-suspend-pause-end` an;
+`resumeAutoSuspend()` löscht beides. Solange pausiert ist, leeren Timer-Sweep und per-Tab-Resets
+nur die Alarme, `calculateTabStatus()` meldet nicht automatisch suspendierbar, und der Alarm
+setzt am Ende alle normalen Tabs neu. Die Eligibility-Prüfung verweigert auch einen bereits
+laufenden Force-Level-3-Job, damit eine langsame Vorschau den Tab nicht nach dem Pausieren
+noch suspendiert; manuelle Levels 1/2 und eine Custom-Regel `0` bleiben unberührt. Die
+Deadline liegt im Modulzustand und wird über `chrome.storage.onChanged` aktualisiert, statt bei
+jedem Statuscheck gelesen zu werden. Das Popup hat einen 60-Minuten-Toggle und zeigt das Ende
+im Statusdetail. Tests: `tests/gsCustomSuspend.pause.test.js`,
+`tests/tgs.autoSuspendPause.test.js`, `tests/gsTabSuspendManager.eligibility.test.js`.
+
+### 20.9 History-Filter (Schritt 8 / Q2)
+
+`gsHistoryFilter.buildSessionSearchText()` sammelt Session-Name, Datum, Tab-Titel und
+Original-URLs (Suspended-Platzhalter werden vorher aufgelöst). `history.html` hat eine
+Suchleiste; `history.js` filtert case-insensitiv, ohne die Karten neu zu bauen. Test:
+`tests/gsHistoryFilter.test.js`.
+
+### 20.10 I5: Modulgraph der Suspended-Seite (Schritt 9)
+
+`getSessionId()` lebt in `gsSessionId.js`, die file://-Flags in `gsFileAccess.js`, Tab-State,
+Unsuspend und Hotkey-Label in `gsTabState.js`, der Favicon-Hash in `gsFaviconHash.js`.
+`gsStorage` schreibt den Synced-Settings-Marker direkt, `gsUtils` holt `tgs` und die Tab-Manager
+aus einer Registry, die `tgs.js` beim Laden füllt; nur Seiten-Kontexte ohne diese Module fallen
+auf einen dynamischen Import zurück (im Service Worker verbietet Chrome `import()`). `suspended.js`
+importiert `tgs`/`gsCustomSuspend` nicht mehr. Gemessen mit `npm run measure:graph`:
+
+| Stand | Module | Quelltext |
+|---|---:|---:|
+| vorher | 20 | 488,1 KiB |
+| nachher | 14 | 219,0 KiB |
+
+`tgs.js`, `gsSession.js`, `gsTabSuspendManager.js`, `gsTabCheckManager.js`, `gsTabQueue.js` und
+`gsPrecapture.js` sind aus dem Seitengraphen verschwunden. Übrig sind u. a. `gsUtils.js`
+(78,8 KiB), `gsIndexedDb.js` (30,6 KiB), `gsStorage.js` (23,8 KiB) und `gsFavicon.js`
+(21,7 KiB); ein weiterer Schnitt an `gsUtils`/`gsFavicon` ist ein eigener Folgeschritt.
+
+### 20.11 Schritt 10: Idle-Suspend (bewusst nicht umgesetzt)
+
+`chrome.idle` würde beim Sperren oder nach X Minuten System-Idle alle normalen Tabs
+suspendieren. Die Permission `idle` ist neu und laut CONTRIBUTING.md issue-pflichtig; ohne
+Freigabe wurde der Schritt nur in [performance-audit.md](performance-audit.md) (Abschnitt L)
+und [roadmap.md](roadmap.md) dokumentiert, nicht implementiert.
+
+### 20.12 Verifikation
+
+`npm test` 668/668 (57 Dateien), `npm run lint:ci` grün (842 Baseline-Einträge),
+`npx grunt zip` baut `build/zip/tms-9.1.0.4.zip` (1.807.455 B). E2E 42/42 aus dem letzten
+Lauf; die neuen UI-Punkte (Options-Suche, History-Filter, Pause, Deep-Links, WebP/CSS) sind
+noch nicht im Unpacked-Profil handgeprüft.

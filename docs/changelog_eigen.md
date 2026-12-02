@@ -6,8 +6,8 @@
 > mitaufgeführt (Details: [PERSOENLICHE_AENDERUNGEN.md](PERSOENLICHE_AENDERUNGEN.md)).
 >
 > **Bezugspunkte:**
-> - Upstream-Basis: `upstream/master` (Commit `adebe431`, v9.1.0), Manifest **9.1.0.3**
-> - Arbeitsbranch: `testing-bevor-merging-zu-eigen-+-mast` (Merge-Ziel `master`, siehe
+> - Upstream-Basis: `upstream/master` (Commit `adebe431`, v9.1.0), Manifest **9.1.0.4**
+> - Arbeitsbranch: `removing-stuff` (Merge-Ziel `master`, siehe
 >   [UPSTREAM_UPDATE.md](UPSTREAM_UPDATE.md))
 > - Upstream-`CHANGELOG.md`: unsere Einträge stehen dort zusätzlich gespiegelt am **Dateiende** unter
 >   „Fork-Änderungen (jAAstn/MarvellousSuspender)“, nicht im Upstream-`[Unreleased]`.
@@ -15,6 +15,31 @@
 > **Commit-Bezug:** Die älteren Sektionen (3)–(8) verweisen auf Commits vom 19.09.2026. Die Sektionen
 > (9)–(10) vom 28.10.2026 tragen ihre Hashes direkt; Sektion (11) wird mit den Code- und Doku-Commits
 > dieser Runde abgeschlossen.
+
+---
+
+## [Fork] 2026-12-02 (15) — Performance- und QoL-Welle 9.1.0.4
+
+### Hinzugefügt
+- Options-Suche, Status-Deep-Links, globale Auto-Suspend-Pause (60 min im Popup) und
+  History-Filter; Custom-Times-Editor meldet verworfene Zeilen und listet im Testdialog die
+  passenden Tabs. Tests: `gsOptionsSearch`, `gsStatusLinks`, `gsCustomSuspend.pause`,
+  `tgs.autoSuspendPause`, `gsHistoryFilter`, `gsCustomSuspend.customTimesEditor`.
+
+### Geändert
+- WebP-Maskottchen (24,2/34,4 KiB statt 199/283 KiB SVG), Session-Snapshot-Cache,
+  CSS-Split (`base.css`), Hotkey-Flag als Modulzustand, synchroner beforeunload-Fokus und
+  I5-Modulgraph (20 → 14 Module, 488,1 → 219,0 KiB). Tests: `assets.mascotImages`,
+  `gsIndexedDb.updateSession`, `suspendedStyles.baseSplit`, `tgs.hotkeyTrigger`,
+  `suspendedPage.unloadFocus`, `npm run measure:graph`.
+
+### Behoben
+- Fehlende WebP-Quelldateien; History-Migration überspringt Tabs ohne URL
+  (`gsHistoryMigration`).
+
+### Verifikation
+- `npm test`: **57 Dateien / 668 Tests**, alle grün; `npm run lint:ci` grün (842 Baseline);
+  `npx grunt zip` baut `build/zip/tms-9.1.0.4.zip` (1.807.455 B). E2E 42/42.
 
 ---
 

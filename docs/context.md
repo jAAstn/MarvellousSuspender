@@ -18,7 +18,7 @@ entfernen, sondern dessen tägliche Updates weiter mitzunehmen.
 | Upstream | `https://github.com/gioxx/MarvellousSuspender.git` (Remote `upstream`) |
 | Fork | `https://github.com/jAAstn/MarvellousSuspender.git` (Remote `origin`) |
 | `master` | 1:1 Spiegel von `upstream/master` |
-| `testing-bevor-merging-zu-eigen-+-mast` | **aktiver Arbeitsbranch**, Manifest **9.1.0.3** |
+| `removing-stuff` | **aktiver Arbeitsbranch**, Manifest **9.1.0.4** |
 | `eigen-9.1.0-neu` | vorheriger Neuaufbau, nur noch als Referenz |
 
 Upstream-Basis ist `upstream/master` (Commit `adebe431`, v9.1.0, Stand 12.11.2026). Der
@@ -53,7 +53,7 @@ nächsten Release den fehlenden Upstream-Commit einmergen (siehe [UPSTREAM_UPDAT
 ## Umgebung
 
 - Windows 11, Git Bash. Node + npm vorhanden (`node_modules` installiert).
-- Test-Suite: Vitest in Node (`npm test`, 45 Dateien / 602 Tests) mit Chrome-API-Stub unter
+- Test-Suite: Vitest in Node (`npm test`, 57 Dateien / 668 Tests) mit Chrome-API-Stub unter
   `tests/setup/chrome-stub.js`; separater Chrome-for-Testing-E2E-Lauf (`npm run test:e2e`, 42 Tests).
 - Sichtbare UI-Änderungen brauchen weiterhin den Handtest im Unpacked-Profil nach
   [TESTING.md](TESTING.md); der E2E-Lauf ersetzt ihn nicht.
