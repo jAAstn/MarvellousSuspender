@@ -96,9 +96,24 @@ export function createChromeStub() {
       onCreated: event(),
       onRemoved: event(),
     },
-    alarms: {
-      onAlarm: event(),
-    },
+    alarms: (() => {
+      // In-memory stand-in for the alarm API. Tests that arm a pause/repair alarm can
+      // now read it back (get/getAll) and clear it, instead of the call throwing.
+      const alarms = new Map();
+      return {
+        onAlarm: event(),
+        create: async (name, info = {}) => {
+          const scheduledTime = info.when
+            ?? Date.now() + (Number(info.delayInMinutes) || 0) * 60_000;
+          alarms.set(name, { name, scheduledTime, periodInMinutes: info.periodInMinutes });
+        },
+        get: async (name) => alarms.get(name),
+        getAll: async () => [...alarms.values()],
+        clear: async (name) => alarms.delete(name),
+        // Test helper, not part of the real API.
+        _reset: () => alarms.clear(),
+      };
+    })(),
     commands: {
       onCommand: event(),
     },

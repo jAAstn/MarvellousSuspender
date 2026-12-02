@@ -534,6 +534,12 @@ export const gsTabSuspendManager = (function() {
       }
     }
     if (forceLevel >= 3) {
+      // [FORK] Q3: a job queued before the pause can reach the executor after it, so the
+      // pause has to be authoritative here too, not only in calculateTabStatus(). Only
+      // automatic suspension (level 3) waits; manual levels 1 and 2 stay unaffected.
+      if (await gsCustomSuspend.isAutoSuspendPaused()) {
+        return false;
+      }
       const [ignoreOffline, initialSuspendTime] = await Promise.all([
         gsStorage.getOption(gsStorage.IGNORE_WHEN_OFFLINE),
         gsStorage.getOption(gsStorage.SUSPEND_TIME),

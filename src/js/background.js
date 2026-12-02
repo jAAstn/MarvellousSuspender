@@ -1,6 +1,7 @@
 // @ts-check
 import  { gsBackup }              from './gsBackup.js';
 import  { gsChrome }              from './gsChrome.js';
+import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
 import  { gsIndexedDb }           from './gsIndexedDb.js';
 import  { gsNewsFeed }            from './gsNewsFeed.js';
 import  { gsPrecapture }          from './gsPrecapture.js';
@@ -314,6 +315,19 @@ import  { tgs }                   from './tgs.js';
           }
           case 'suspendAll' : {
             tgs.suspendAllTabs(false);
+            break;
+          }
+          case 'setAutoSuspendPause' : { // [FORK] Q3
+            const paused = Number(request.minutes) > 0;
+            if (paused) {
+              await gsCustomSuspend.pauseAutoSuspend(request.minutes);
+            }
+            else {
+              await gsCustomSuspend.resumeAutoSuspend();
+            }
+            await tgs.resetAutoSuspendTimerForAllTabs();
+            await tgs.setIconStatusForActiveTab();
+            responseData = { paused };
             break;
           }
           case 'unsuspendAll' : {
@@ -709,6 +723,19 @@ import  { tgs }                   from './tgs.js';
     }
     if (alarm.name === gsSession.FAVICON_REPAIR_ALARM_NAME) {
       await gsSession.ensureFaviconRepairForSession('alarm');
+      return;
+    }
+    if (alarm.name === gsCustomSuspend.AUTO_SUSPEND_PAUSE_ALARM_NAME) { // [FORK] Q3
+      await gsCustomSuspend.resumeAutoSuspend();
+      await tgs.resetAutoSuspendTimerForAllTabs();
+      await tgs.setIconStatusForActiveTab();
+      return;
+    }
+
+    // [FORK] Q3: a per-tab timer that survived a pause (or fired at the same moment it
+    // was set) must not suspend anything. The next end-of-pause sweep re-arms it.
+    if (await gsCustomSuspend.isAutoSuspendPaused()) {
+      gsUtils.log(alarm.name, 'background', 'alarmListener', 'auto-suspend paused, skipping suspension');
       return;
     }
 

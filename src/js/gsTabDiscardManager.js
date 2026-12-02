@@ -1,4 +1,5 @@
 import  { gsChrome }              from './gsChrome.js';
+import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
 import  { gsStorage }             from './gsStorage.js';
 import  { gsTabQueue }            from './gsTabQueue.js';
 import  { gsTabSuspendManager }   from './gsTabSuspendManager.js';
@@ -146,6 +147,11 @@ export const gsTabDiscardManager = (function() {
   // @TODO: This feature apparently causes tabs to suspend before their normal waiting period
   //        https://github.com/gioxx/MarvellousSuspender/discussions/254#discussioncomment-13668805
   async function handleDiscardedUnsuspendedTab(tab) {
+    // [FORK] Q3: turning a discarded tab into a suspended one is an automatic
+    // suspension, so it waits until the global pause ends.
+    if (await gsCustomSuspend.isAutoSuspendPaused()) {
+      return;
+    }
     if (
       await gsUtils.shouldSuspendDiscardedTabs() &&
       await gsTabSuspendManager.checkTabEligibilityForSuspension(tab, 3)

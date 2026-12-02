@@ -1,6 +1,6 @@
 import  { gsBackup }              from './gsBackup.js';
-import  { getOptionAnchorForStatus } from './gsStatusLinks.js'; // [FORK]
 import  { gsSession }             from './gsSession.js';
+import  { getOptionAnchorForStatus } from './gsStatusLinks.js'; // [FORK]
 import  { gsStorage }             from './gsStorage.js';
 import  { gsUtils }               from './gsUtils.js';
 import  { tgs }                   from './tgs.js';
@@ -117,7 +117,7 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
   // Returns the line to show plus whether the never state came from a custom 0 rule,
   // which decides whether the "Why?" link points at the timeout or the rule editor.
   async function getSuspendTimeDetail(status) {
-    const empty = { detail: '', customNever: false };
+    const empty = { detail: '', customNever: false, paused: false };
     if (
       status !== gsUtils.STATUS_NORMAL &&
       status !== gsUtils.STATUS_ACTIVE &&
@@ -132,13 +132,22 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
     const globalTime = String((await gsStorage.getOption(gsStorage.SUSPEND_TIME)) ?? '');
     const info       = await gsCustomSuspend.resolveSuspendTime(tab.url, globalTime);
     if (status === gsUtils.STATUS_NEVER) {
+      const pausedUntil = await gsCustomSuspend.getAutoSuspendPausedUntil();
+      if (pausedUntil) {
+        return {
+          detail: gsUtils.getMessage('js_popup_auto_suspend_paused_until', [formatPauseTime(pausedUntil)]),
+          customNever: false,
+          paused: true,
+        };
+      }
       const customNever = gsCustomSuspend.isCustomNever(info);
       return {
         detail: customNever ? gsUtils.getMessage('js_popup_suspend_time_custom') : '',
         customNever,
+        paused: false,
       };
     }
-    return { detail: gsCustomSuspend.formatSuspendTimeDetail(info), customNever: false };
+    return { detail: gsCustomSuspend.formatSuspendTimeDetail(info), customNever: false, paused: false };
   }
 
   async function setStatus(status) {
@@ -237,10 +246,13 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
       statusDetailEl.append(' ', statusLinkEl);
     }
 
-    // [FORK] Q5: jump to the setting responsible for this status.
-    const whyAnchor = getOptionAnchorForStatus(status, {
-      customNever: suspendTimeInfo.customNever,
-    });
+    // [FORK] Q5: jump to the setting responsible for this status. A global pause has
+    // its own control in this popup, so it does not get a settings link.
+    const whyAnchor = suspendTimeInfo.paused
+      ? null
+      : getOptionAnchorForStatus(status, {
+        customNever: suspendTimeInfo.customNever,
+      });
     if (whyAnchor) {
       const whyEl = document.createElement('a');
       whyEl.className = 'statusWhyLink';
@@ -327,15 +339,30 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
     tick();
   }
 
+  function formatPauseTime(until) {
+    return new Date(until).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  }
+
+  function renderAutoSuspendPause(pausedUntil) {
+    const toggleEl = document.getElementById('autoSuspendPauseToggle');
+    if (!toggleEl) return;
+    toggleEl.textContent = pausedUntil
+      ? gsUtils.getMessage('js_popup_resume_auto_suspend', [formatPauseTime(pausedUntil)])
+      : gsUtils.getMessage('js_popup_pause_auto_suspend');
+    toggleEl.classList.toggle('paused', Boolean(pausedUntil));
+  }
+
   async function showPopupContents() {
     document.getElementById('brandVersion').textContent =
       'v' + chrome.runtime.getManifest().version;
-    const [theme, backupEnabled, backupDest, errorFlag] = await Promise.all([
+    const [theme, backupEnabled, backupDest, errorFlag, pausedUntil] = await Promise.all([
       gsStorage.getOption(gsStorage.THEME),
       gsStorage.getOption(gsStorage.AUTO_BACKUP_ENABLED),
       gsStorage.getOption(gsStorage.AUTO_BACKUP_DESTINATION),
       chrome.storage.local.get(['tmsBackupDriveError', 'tmsBackupDownloadsError']),
+      gsCustomSuspend.getAutoSuspendPausedUntil(),
     ]);
+    renderAutoSuspendPause(pausedUntil);
     if (theme === 'dark') {
       document.body.classList.add('dark');
     }
@@ -406,6 +433,19 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
     addClickListener('whitelistPage');
     addClickListener('sessionManagerLink');
     addClickListener('settingsLink');
+
+    const pauseToggleEl = document.getElementById('autoSuspendPauseToggle');
+    if (pauseToggleEl) {
+      pauseToggleEl.addEventListener('click', async (event) => {
+        event.preventDefault();
+        const pausedUntil = await gsCustomSuspend.getAutoSuspendPausedUntil();
+        await chrome.runtime.sendMessage({
+          action: 'setAutoSuspendPause',
+          minutes: pausedUntil ? 0 : 60,
+        });
+        window.close();
+      });
+    }
 
     const backupNowEl = document.getElementById('backupNow');
     if (backupNowEl) {

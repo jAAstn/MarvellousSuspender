@@ -236,6 +236,93 @@ export const gsCustomSuspend = (() => {
     return text;
   }
 
+  // ── 1b. Global auto-suspend pause (Q3) ────────────────────────────────────
+
+  // Session storage, not local: a pause is meant to end with the browser session.
+  // The timestamp is the source of truth; the alarm only clears it early and re-arms
+  // the per-tab timers when it expires.
+  const AUTO_SUSPEND_PAUSED_UNTIL_KEY = 'gsAutoSuspendPausedUntil';
+  const AUTO_SUSPEND_PAUSE_ALARM_NAME = 'tms-auto-suspend-pause-end';
+
+  // Q3 reads this on every calculateTabStatus()/timer reset, so keep it in module state
+  // and refresh it from storage changes (pause/resume in another context, or the end
+  // alarm) instead of paying a session read on every focus change. `undefined` means
+  // "not loaded yet".
+  let _pausedUntilCache;
+  let _pausedUntilRead = null;
+  let _pausedUntilVersion = 0;
+
+  if (typeof chrome !== 'undefined' && chrome.storage?.onChanged) {
+    chrome.storage.onChanged.addListener((changes, areaName) => {
+      if (areaName === 'session' && changes[AUTO_SUSPEND_PAUSED_UNTIL_KEY]) {
+        _pausedUntilVersion++;
+        _pausedUntilCache = Number(changes[AUTO_SUSPEND_PAUSED_UNTIL_KEY].newValue) || 0;
+      }
+    });
+  }
+
+  async function readPausedUntil() {
+    if (_pausedUntilCache !== undefined) {
+      return _pausedUntilCache;
+    }
+    if (!_pausedUntilRead) {
+      const version = _pausedUntilVersion;
+      _pausedUntilRead = gsStorage.getStorageJSON('session', AUTO_SUSPEND_PAUSED_UNTIL_KEY)
+        .then((raw) => {
+          // A pause/resume that landed while this read was in flight owns the newer
+          // value; never let the older storage snapshot overwrite it.
+          if (_pausedUntilVersion === version && _pausedUntilCache === undefined) {
+            _pausedUntilCache = Number(raw) || 0;
+          }
+          return _pausedUntilCache;
+        })
+        .finally(() => {
+          _pausedUntilRead = null;
+        });
+    }
+    return _pausedUntilRead;
+  }
+
+  /**
+   * @returns {Promise<number>}  epoch ms, or 0 when not paused
+   */
+  async function getAutoSuspendPausedUntil() {
+    const until = await readPausedUntil();
+    if (until <= Date.now()) {
+      // Do not write 0 here: another context may have started a new pause between the
+      // read and this point, and an expired timestamp is already "not paused".
+      return 0;
+    }
+    return until;
+  }
+
+  /**
+   * @returns {Promise<boolean>}
+   */
+  async function isAutoSuspendPaused() {
+    return (await getAutoSuspendPausedUntil()) > Date.now();
+  }
+
+  /**
+   * @param   {number} minutes
+   * @returns {Promise<number>}  the epoch ms the pause ends at
+   */
+  async function pauseAutoSuspend(minutes) {
+    const until = Date.now() + Math.max(1, minutes || 0) * 60 * 1000;
+    await gsStorage.saveStorage('session', AUTO_SUSPEND_PAUSED_UNTIL_KEY, until);
+    _pausedUntilVersion++;
+    _pausedUntilCache = until;
+    await chrome.alarms.create(AUTO_SUSPEND_PAUSE_ALARM_NAME, { when: until });
+    return until;
+  }
+
+  async function resumeAutoSuspend() {
+    await gsStorage.saveStorage('session', AUTO_SUSPEND_PAUSED_UNTIL_KEY, 0);
+    _pausedUntilVersion++;
+    _pausedUntilCache = 0;
+    await chrome.alarms.clear(AUTO_SUSPEND_PAUSE_ALARM_NAME);
+  }
+
   // ── 2. Favicon-Durchreichung ──────────────────────────────────────────────
 
   const FAVICON_HASH_KEY   = 'favicon';
@@ -363,6 +450,12 @@ export const gsCustomSuspend = (() => {
     resolveSuspendTime,
     isCustomNever,
     formatSuspendTimeDetail,
+    AUTO_SUSPEND_PAUSED_UNTIL_KEY,
+    AUTO_SUSPEND_PAUSE_ALARM_NAME,
+    getAutoSuspendPausedUntil,
+    isAutoSuspendPaused,
+    pauseAutoSuspend,
+    resumeAutoSuspend,
     // 2
     buildFaviconHashParam,
     getFaviconFromSuspendedUrl,

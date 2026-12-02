@@ -177,10 +177,14 @@ describe('tgs.resetAutoSuspendTimerForAllTabs', () => {
     await tgs.resetAutoSuspendTimerForAllTabs();
 
     // Before H4 every tab re-read the two focus values; with two tabs that would be
-    // four session reads. The batch reads each invariant once instead.
-    expect(gsStorage.getStorageJSON.mock.calls.map(([, key]) => key).sort()).toEqual([
+    // four session reads. The batch reads each invariant once instead. Q3's pause read
+    // may already be cached from an earlier test in this module, so allow at most one
+    // (never one per tab).
+    const keys = gsStorage.getStorageJSON.mock.calls.map(([, key]) => key);
+    expect(keys.filter((key) => key.startsWith('gsCurrent')).sort()).toEqual([
       'gsCurrentFocusedTabIdByWindowId',
       'gsCurrentFocusedWindowId',
     ]);
+    expect(keys.filter((key) => key === 'gsAutoSuspendPausedUntil').length).toBeLessThanOrEqual(1);
   });
 });

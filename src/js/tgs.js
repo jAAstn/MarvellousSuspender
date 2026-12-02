@@ -912,6 +912,11 @@ export const tgs = (function() {
     clearExistingTimer = true,
     timerSnapshot,
   } = {}) {
+    // [FORK] Q3: no new automatic timers while globally paused. The batch path returns
+    // before it gets here; this read covers the single-tab callers.
+    if (!timerSnapshot && await gsCustomSuspend.isAutoSuspendPaused()) {
+      return;
+    }
     if (clearExistingTimer) {
       await clearAutoSuspendTimerForTabId(tab.id);
     }
@@ -969,6 +974,13 @@ export const tgs = (function() {
       // An unreadable alarm list leaves nothing to clear; arming the timers is still the
       // better outcome than skipping the whole reset.
       gsUtils.warning(0, 'tgs', 'resetAutoSuspendTimerForAllTabs', 'chrome alarm sweep failed', error);
+    }
+
+    // [FORK] Q3: the sweep above already removed every automatic timer. While paused
+    // there is nothing to re-arm, and this avoids one pause read per tab.
+    if (await gsCustomSuspend.isAutoSuspendPaused()) {
+      gsUtils.log(0, 'tgs', 'resetAutoSuspendTimerForAllTabs', 'auto-suspend paused, timers stay cleared');
+      return;
     }
 
     const tabs = await gsChrome.tabsQuery({});
@@ -2050,6 +2062,12 @@ export const tgs = (function() {
     //check if it has already been suspended
     if (gsUtils.isSuspendedTab(tab)) {
       callback(gsUtils.STATUS_SUSPENDED);
+      return;
+    }
+    // [FORK] Q3: a global pause disables every automatic suspension. Reuse the never
+    // status the icon and popup already understand; manual/bulk suspension is unaffected.
+    if (await gsCustomSuspend.isAutoSuspendPaused()) {
+      callback(gsUtils.STATUS_NEVER);
       return;
     }
     //check whitelist

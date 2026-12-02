@@ -11,6 +11,7 @@ const SUSPENDED_URL = `chrome-extension://${EXTENSION_ID}/suspended.html#ttl=Exa
 
 let originalChrome;
 let gsStorage;
+let gsCustomSuspend;
 let tgs;
 let check;
 
@@ -45,6 +46,7 @@ beforeEach(async () => {
   chrome.tabGroups.get = vi.fn((groupId, callback) => callback({ id: groupId, color: 'blue', title: 'Work' }));
 
   ({ gsStorage } = await import('../src/js/gsStorage.js'));
+  ({ gsCustomSuspend } = await import('../src/js/gsCustomSuspend.js'));
   ({ tgs } = await import('../src/js/tgs.js'));
   const { gsTabSuspendManager } = await import('../src/js/gsTabSuspendManager.js');
   check = gsTabSuspendManager.checkTabEligibilityForSuspension;
@@ -52,6 +54,7 @@ beforeEach(async () => {
   vi.spyOn(tgs, 'isCurrentFocusedTab').mockResolvedValue(false);
   // The real one waits up to 3 seconds for a cache that nothing seeds here.
   vi.spyOn(tgs, 'getLastTabGroupKey').mockResolvedValue(null);
+  vi.spyOn(gsCustomSuspend, 'isAutoSuspendPaused').mockResolvedValue(false);
 });
 
 afterEach(() => {
@@ -162,6 +165,16 @@ describe('checkTabEligibilityForSuspension with a force level that is not 1, 2 o
   it('applies the checks of level 3 to a level above 3', async () => {
     await setOptions({ SUSPEND_TIME: '0' });
     await expect(check(makeTab(), 4)).resolves.toBe(false);
+  });
+});
+
+describe('checkTabEligibilityForSuspension while auto-suspend is paused', () => {
+  it('rejects automatic suspension but leaves manual levels alone', async () => {
+    gsCustomSuspend.isAutoSuspendPaused.mockResolvedValue(true);
+
+    await expect(check(makeTab(), 3)).resolves.toBe(false);
+    await expect(check(makeTab(), 2)).resolves.toBe(true);
+    await expect(check(makeTab(), 1)).resolves.toBe(true);
   });
 });
 

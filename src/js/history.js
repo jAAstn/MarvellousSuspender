@@ -1,6 +1,8 @@
 import  { gsChrome }              from './gsChrome.js';
+import  { buildSessionSearchText } from './gsHistoryFilter.js'; // [FORK]
 import  { collectForeignSuspenders } from './gsHistoryMigration.js'; // [FORK]
 import  { gsIndexedDb }           from './gsIndexedDb.js';
+import  { optionRowMatches }      from './gsOptionsSearch.js'; // [FORK]
 import  { gsSession }             from './gsSession.js';
 import  { gsUtils }               from './gsUtils.js';
 import  { historyItems }          from './historyItems.js';
@@ -266,8 +268,16 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
     }
   }
 
+  // [FORK] Q2: the tables already hold every tab title/URL, so the filter index needs no
+  // extra IndexedDB read. The text lives on the element, which also survives the
+  // remove-tab path replacing a session element in place.
+  function sessionSearchResolver(tab) {
+    return gsUtils.isSuspendedTab(tab) ? gsUtils.getOriginalUrl(tab.url) : tab.url;
+  }
+
   async function createSessionElement(session) {
     var sessionEl = await historyItems.createSessionHtml(session, true);
+    sessionEl.dataset.searchText = buildSessionSearchText(session, sessionSearchResolver);
 
     addClickListenerToElement(
       sessionEl.getElementsByClassName('sessionIcon')[0],
@@ -358,6 +368,38 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
     return tabEl;
   }
 
+  function applyHistoryFilter() {
+    const inputEl   = document.getElementById('historySearch');
+    const statusEl  = document.getElementById('historySearchStatus');
+    const emptyEl   = document.getElementById('historySearchEmpty');
+    if (!inputEl || !statusEl || !emptyEl) return;
+
+    const query = inputEl.value;
+    const hasQuery = query.trim() !== '';
+    let visibleCount = 0;
+
+    const sessionEls = Array.from(document.querySelectorAll('.sessionsContainer > *'));
+    for (const sessionEl of sessionEls) {
+      const matches = optionRowMatches(sessionEl.dataset.searchText || '', query);
+      sessionEl.classList.toggle('searchHidden', !matches);
+      if (matches) visibleCount += 1;
+    }
+
+    for (const containerId of ['currentSessions', 'recoverySessions', 'historySessions']) {
+      const container = document.getElementById(containerId);
+      const section   = container && container.closest('.sub-section');
+      if (!section) continue;
+      const hasVisible = Array.from(container.children)
+        .some((child) => !child.classList.contains('searchHidden'));
+      section.classList.toggle('searchHidden', hasQuery && !hasVisible);
+    }
+
+    emptyEl.classList.toggle('reallyHidden', !(hasQuery && visibleCount === 0));
+    statusEl.textContent = hasQuery
+      ? gsUtils.getMessage('html_history_search_result_count', [String(visibleCount)])
+      : '';
+  }
+
   async function render() {
 
     await gsSession.updateCurrentSession();
@@ -441,6 +483,7 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
       }
     }
 
+    applyHistoryFilter(); // [FORK] keep the active filter after a re-render
   }
 
   gsUtils.documentReadyAndLocalisedAsPromised(window).then(async () => {
@@ -450,6 +493,20 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
     };
 
     render();
+
+    // [FORK] Q2: session filter
+    const historySearchInput = document.getElementById('historySearch');
+    if (historySearchInput) {
+      historySearchInput.placeholder = gsUtils.getMessage('html_history_search_placeholder');
+      historySearchInput.setAttribute('aria-label', gsUtils.getMessage('html_history_search_placeholder'));
+      historySearchInput.addEventListener('input', gsUtils.debounce(applyHistoryFilter, 150));
+      historySearchInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Escape' && historySearchInput.value) {
+          historySearchInput.value = '';
+          applyHistoryFilter();
+        }
+      });
+    }
 
     // Back-to-top button
     const backToTopBtn = document.getElementById('backToTop');

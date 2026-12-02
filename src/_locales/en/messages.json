@@ -597,6 +597,20 @@
   "html_options_search_placeholder": {
     "message": "Search settings…"
   },
+  "html_history_search_placeholder": {
+    "message": "Filter sessions…"
+  },
+  "html_history_search_no_results": {
+    "message": "No session matches your filter."
+  },
+  "html_history_search_result_count": {
+    "message": "$count$ session(s)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
   "html_options_search_no_results": {
     "message": "No setting matches your search."
   },
@@ -610,6 +624,25 @@
   },
   "js_popup_why_link": {
     "message": "Why?"
+  },
+  "js_popup_pause_auto_suspend": {
+    "message": "Pause automatic suspension for 1 hour"
+  },
+  "js_popup_resume_auto_suspend": {
+    "message": "Resume automatic suspension (paused until $time$)",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
+  },
+  "js_popup_auto_suspend_paused_until": {
+    "message": "Automatic suspension paused until $time$",
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
   },
   "html_options_custom_times_modal_title": {
     "message": "Open tabs matched by custom times:"
@@ -1301,11 +1334,7 @@
   },
   "js_options_backup_next_run": {
     "message": "Next run: $time$",
-    "placeholders": {
-      "time": {
-        "content": "$1"
-      }
-    }
+    "placeholders": { "time": { "content": "$1" } }
   },
   "js_options_backup_last_local": {
     "message": "Last backup: $date$",

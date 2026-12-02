@@ -167,3 +167,23 @@ a {
 .hidden {
   display: none;
 }
+
+/* [FORK] Q3: global auto-suspend pause toggle */
+#autoSuspendPauseRow {
+  padding: 0 14px 10px;
+  font-size: var(--text-sm);
+  text-align: center;
+}
+
+#autoSuspendPauseRow a {
+  color: var(--muted-foreground);
+}
+
+#autoSuspendPauseRow a:hover,
+#autoSuspendPauseRow a:focus {
+  color: var(--primary);
+}
+
+#autoSuspendPauseRow a.paused {
+  color: var(--primary);
+}

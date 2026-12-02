@@ -78,6 +78,15 @@
         <a href="#section-migrate"  data-i18n="__MSG_html_history_migrate_nav__"></a>
       </nav>
 
+      <!-- [FORK] Q2: filter sessions by name, tab title or URL -->
+      <div class="listSearchBar">
+        <input type="search" id="historySearch" class="listSearchInput" autocomplete="off"
+               spellcheck="false" placeholder="Filter sessions…"
+               aria-controls="currentSessions recoverySessions historySessions" />
+        <span id="historySearchStatus" class="lesserText" aria-live="polite"></span>
+      </div>
+      <p id="historySearchEmpty" class="gsNote reallyHidden" data-i18n="__MSG_html_history_search_no_results__"></p>
+
       <div class="gsNote gsNote--warn historyBackupHint noIncognito" role="note">
         <div>
           <span data-i18n="__MSG_html_history_backup_hint_prefix__"></span>
