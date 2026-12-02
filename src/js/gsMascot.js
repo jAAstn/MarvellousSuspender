@@ -26,9 +26,11 @@ export const gsMascot = (() => {
     'img/ic_suspendy_32x32_paused.png'   : 'img/legacy/ic_suspendy_32x32_grey.png',
     'img/ic_suspendy_48x48.png'          : 'img/legacy/ic_suspendy_48x48.png',
     'img/ic_suspendy_128x128.png'        : 'img/legacy/ic_suspendy_128x128.png',
-    // Vector art: already format-matched, no conversion needed.
-    'img/snoozy_tab.svg'                 : 'img/legacy/snoozy_tab.svg',
-    'img/snoozy_tab_awake.svg'           : 'img/legacy/snoozy_tab_awake.svg',
+    // Suspended-page illustrations: 360x360 WebP sources for both variants. The
+    // legacy originals are byte-identical to the current ones, so the legacy
+    // folder carries the same two files instead of a second, differently sized set.
+    'img/snoozy_tab.webp'                : 'img/legacy/snoozy_tab.webp',
+    'img/snoozy_tab_awake.webp'          : 'img/legacy/snoozy_tab_awake.webp',
   };
 
   const REVERSE_MAP = Object.fromEntries(
@@ -45,7 +47,7 @@ export const gsMascot = (() => {
    */
   async function resolvePath(defaultPath) {
     if (!defaultPath || !(await isLegacyEnabled())) return defaultPath;
-    const hasLeadingSlash = defaultPath[0] === '/';
+    const hasLeadingSlash = defaultPath.startsWith('/');
     const key = hasLeadingSlash ? defaultPath.slice(1) : defaultPath;
     const mapped = LEGACY_MAP[key];
     if (!mapped) return defaultPath;
@@ -72,7 +74,7 @@ export const gsMascot = (() => {
    * @returns { string[] }
    */
   function resolveBothUrls(defaultPath) {
-    const hasLeadingSlash = defaultPath[0] === '/';
+    const hasLeadingSlash = defaultPath.startsWith('/');
     const key = hasLeadingSlash ? defaultPath.slice(1) : defaultPath;
     const urls = [chrome.runtime.getURL(defaultPath)];
     const mapped = LEGACY_MAP[key];
