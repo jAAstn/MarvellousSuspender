@@ -1,4 +1,5 @@
 import  { gsBackup }              from './gsBackup.js';
+import  { getOptionAnchorForStatus } from './gsStatusLinks.js'; // [FORK]
 import  { gsSession }             from './gsSession.js';
 import  { gsStorage }             from './gsStorage.js';
 import  { gsUtils }               from './gsUtils.js';
@@ -113,30 +114,31 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
   // [FORK] second status line: "Will suspend after X min/h (custom)" for the active tab.
   // Only shown while a timer can actually run (normal/active status). A custom rule of 0
   // yields NEVER, so that state gets the " (custom)" suffix on the normal status line.
+  // Returns the line to show plus whether the never state came from a custom 0 rule,
+  // which decides whether the "Why?" link points at the timeout or the rule editor.
   async function getSuspendTimeDetail(status) {
+    const empty = { detail: '', customNever: false };
     if (
       status !== gsUtils.STATUS_NORMAL &&
       status !== gsUtils.STATUS_ACTIVE &&
       status !== gsUtils.STATUS_NEVER
     ) {
-      return '';
+      return empty;
     }
     const tab = await new Promise((resolve) => tgs.getCurrentlyActiveTab(resolve));
     if (!tab || !tab.url) {
-      return '';
+      return empty;
     }
     const globalTime = String((await gsStorage.getOption(gsStorage.SUSPEND_TIME)) ?? '');
     const info       = await gsCustomSuspend.resolveSuspendTime(tab.url, globalTime);
     if (status === gsUtils.STATUS_NEVER) {
-      return gsCustomSuspend.isCustomNever(info)
-        ? gsUtils.getMessage('js_popup_suspend_time_custom')
-        : '';
+      const customNever = gsCustomSuspend.isCustomNever(info);
+      return {
+        detail: customNever ? gsUtils.getMessage('js_popup_suspend_time_custom') : '',
+        customNever,
+      };
     }
-    const text = gsCustomSuspend.formatSuspendTimeDetail(info);
-    if (!text) {
-      return '';
-    }
-    return text;
+    return { detail: gsCustomSuspend.formatSuspendTimeDetail(info), customNever: false };
   }
 
   async function setStatus(status) {
@@ -211,7 +213,8 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
     } else {
       gsUtils.warning('popup', 'Could not process tab status of: ' + status);
     }
-    const suspendTimeDetail = await getSuspendTimeDetail(status); // [FORK] plain text
+    const suspendTimeInfo = await getSuspendTimeDetail(status); // [FORK] plain text
+    const suspendTimeDetail = suspendTimeInfo.detail;
     const statusDetailEl = document.getElementById('statusDetail');
     gsUtils.setLocalisedContent(statusDetailEl, statusDetail);
     if (suspendTimeDetail) {
@@ -232,6 +235,25 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
       statusLinkEl.setAttribute('href', '#');
       gsUtils.setLocalisedContent(statusLinkEl, statusLink);
       statusDetailEl.append(' ', statusLinkEl);
+    }
+
+    // [FORK] Q5: jump to the setting responsible for this status.
+    const whyAnchor = getOptionAnchorForStatus(status, {
+      customNever: suspendTimeInfo.customNever,
+    });
+    if (whyAnchor) {
+      const whyEl = document.createElement('a');
+      whyEl.className = 'statusWhyLink';
+      whyEl.setAttribute('href', '#');
+      whyEl.textContent = `(${gsUtils.getMessage('js_popup_why_link')})`;
+      whyEl.addEventListener('click', (event) => {
+        event.preventDefault();
+        chrome.tabs.create({
+          url: `${chrome.runtime.getURL('options.html')}#${whyAnchor}`,
+        });
+        window.close();
+      });
+      statusDetailEl.append(' ', whyEl);
     }
 
     //  document.getElementById('statusIcon').className = statusIconClass;

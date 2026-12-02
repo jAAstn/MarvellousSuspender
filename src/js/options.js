@@ -3,6 +3,7 @@ import  { gsChrome }              from './gsChrome.js';
 import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
 import  { gsMascot }              from './gsMascot.js';
 import  { gsNewsFeed }            from './gsNewsFeed.js';
+import  { optionRowMatches }      from './gsOptionsSearch.js'; // [FORK]
 import  { gsPrecapture }          from './gsPrecapture.js';
 import  { gsStorage }             from './gsStorage.js';
 import  { gsUtils }               from './gsUtils.js';
@@ -326,6 +327,84 @@ import  { tgs }                   from './tgs.js';
     document.getElementById('syncNote').classList.toggle('hidden', !visible);
   }
 
+  // [FORK] Q4: filter the settings rows by their visible text, tooltip text and
+  // element ids. Rows already hidden by another option stay hidden when the query is
+  // cleared; .searchHidden is a separate class so the two states can't clobber each other.
+  function setupOptionsSearch() {
+    const inputEl    = document.getElementById('optionsSearch');
+    const statusEl   = document.getElementById('optionsSearchStatus');
+    const emptyEl    = document.getElementById('optionsSearchEmpty');
+    if (!inputEl || !statusEl || !emptyEl) return;
+
+    inputEl.placeholder = gsUtils.getMessage('html_options_search_placeholder');
+    inputEl.setAttribute('aria-label', gsUtils.getMessage('html_options_search_placeholder'));
+
+    const rows = Array.from(document.querySelectorAll('.sub-section .formRow'));
+    const sections = Array.from(document.querySelectorAll('.sub-section[id]'));
+    const rowSearchText = new Map(rows.map((row) => {
+      const ids = Array.from(row.querySelectorAll('[id]')).map((el) => el.id).join(' ');
+      const tooltips = Array.from(row.querySelectorAll('[data-i18n-tooltip]'))
+        .map((el) => el.getAttribute('data-i18n-tooltip'))
+        .join(' ');
+      return [row, `${row.textContent} ${ids} ${tooltips}`];
+    }));
+
+    const applyFilter = () => {
+      const query = inputEl.value;
+      const hasQuery = query.trim() !== '';
+      let visibleCount = 0;
+
+      for (const row of rows) {
+        const matches = optionRowMatches(rowSearchText.get(row), query);
+        row.classList.toggle('searchHidden', !matches);
+        if (matches) visibleCount += 1;
+      }
+
+      for (const section of sections) {
+        const hasVisibleRow = Array.from(section.querySelectorAll('.formRow'))
+          .some((row) => !row.classList.contains('searchHidden'));
+        section.classList.toggle('searchHidden', hasQuery && !hasVisibleRow);
+      }
+
+      emptyEl.classList.toggle('reallyHidden', !(hasQuery && visibleCount === 0));
+      statusEl.textContent = hasQuery
+        ? gsUtils.getMessage('html_options_search_result_count', [String(visibleCount)])
+        : '';
+    };
+
+    inputEl.addEventListener('input', gsUtils.debounce(applyFilter, 120));
+    inputEl.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && inputEl.value) {
+        inputEl.value = '';
+        applyFilter();
+      }
+    });
+    applyFilter();
+  }
+
+  // [FORK] Q5: a popup status link opens options.html#<element id>. Highlight the row
+  // that owns the setting (rather than the input only), so a one-line row is findable
+  // after the browser's own hash scroll.
+  function highlightOptionFromHash() {
+    const rawHash = window.location.hash.slice(1);
+    if (!rawHash) return;
+    let target = null;
+    try {
+      target = document.getElementById(decodeURIComponent(rawHash));
+    } catch {
+      target = document.getElementById(rawHash);
+    }
+    if (!target) return;
+    const row = target.closest('.formRow') || target.closest('.sub-section');
+    if (!row) return;
+    row.classList.add('optionHighlight');
+    row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    if (/^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(target.tagName)) {
+      target.focus({ preventScroll: true });
+    }
+    setTimeout(() => row.classList.remove('optionHighlight'), 3000);
+  }
+
   function setAutoSuspendOptionsVisibility(visible) {
     Array.prototype.forEach.call(
       document.getElementsByClassName('autoSuspendOption'),
@@ -593,6 +672,9 @@ import  { tgs }                   from './tgs.js';
     gsUtils.initSelectArrows(document);
     injectSavedFeedbackSpans();
     initSettings();
+    setupOptionsSearch();
+    highlightOptionFromHash();
+    window.addEventListener('hashchange', highlightOptionFromHash);
 
     const optionEls = document.getElementsByClassName('option');
 

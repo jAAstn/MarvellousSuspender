@@ -594,6 +594,23 @@
   "html_options_custom_times_test_btn": {
     "message": "Test list"
   },
+  "html_options_search_placeholder": {
+    "message": "Search settings…"
+  },
+  "html_options_search_no_results": {
+    "message": "No setting matches your search."
+  },
+  "html_options_search_result_count": {
+    "message": "$count$ setting(s)",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "js_popup_why_link": {
+    "message": "Why?"
+  },
   "html_options_custom_times_modal_title": {
     "message": "Open tabs matched by custom times:"
   },
@@ -1284,7 +1301,11 @@
   },
   "js_options_backup_next_run": {
     "message": "Next run: $time$",
-    "placeholders": { "time": { "content": "$1" } }
+    "placeholders": {
+      "time": {
+        "content": "$1"
+      }
+    }
   },
   "js_options_backup_last_local": {
     "message": "Last backup: $date$",

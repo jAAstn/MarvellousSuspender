@@ -84,6 +84,15 @@
       <a href="#section-suspended" data-i18n="__MSG_html_options_suspended_title__"></a>
     </nav>
 
+    <!-- [FORK] Q4: filter the 29 options instead of scrolling past all of them -->
+    <div class="listSearchBar">
+      <input type="search" id="optionsSearch" class="listSearchInput" autocomplete="off"
+             spellcheck="false" placeholder="Search settings…"
+             aria-controls="section-general section-suspend section-suspended" />
+      <span id="optionsSearchStatus" class="lesserText" aria-live="polite"></span>
+    </div>
+    <p id="optionsSearchEmpty" class="gsNote reallyHidden" data-i18n="__MSG_html_options_search_no_results__"></p>
+
     <div class="sub-section" id="section-general">
       <p class="pageTitle" data-i18n="__MSG_html_options_other_title__"></p>
       <div class="formRow formRow--paired">

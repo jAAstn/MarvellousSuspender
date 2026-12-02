@@ -1697,3 +1697,39 @@ body.dark span.group.edge.orange { background: #df8e64; }
   margin: 0;
 }
 
+/* ── [FORK] Options search & status deep links (Q4/Q5) ─────────────────── */
+
+.listSearchBar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0 0 var(--space-4);
+}
+
+.listSearchInput {
+  flex: 1 1 16rem;
+  min-width: 12rem;
+  padding: var(--space-2) var(--space-3);
+  font: inherit;
+  color: var(--foreground);
+  background-color: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.listSearchInput:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Separate from .hidden/.reallyHidden: clearing the search must not reveal a row that
+   the auto-suspend visibility logic hid. */
+.searchHidden {
+  display: none !important;
+}
+
+.optionHighlight {
+  outline: 2px solid var(--primary);
+  outline-offset: 4px;
+  border-radius: var(--radius-sm);
+}

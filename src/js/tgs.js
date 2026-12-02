@@ -100,6 +100,38 @@ export const tgs = (function() {
     }
   }
 
+  // H7: the "was the shortcuts page focused before this switch?" flag used to be a
+  // session-storage read on every tab switch, only to find false almost every time.
+  // It is module state now, hydrated once per worker from the stored value so a worker
+  // restart between visiting chrome://extensions/shortcuts and switching tabs still
+  // refreshes the hotkey labels. The write stays, because suspended pages read the
+  // cached hotkey from session storage.
+  let _triggerHotkeyUpdate = false;
+  let _triggerHotkeyUpdateReadyPromise = null;
+
+  // Lazy, not at module load: tgs.js is part of import cycles (gsUtils -> tgs ->
+  // gsUtils), and touching an import during cycle evaluation can see it uninitialised.
+  function ensureTriggerHotkeyUpdateReady() {
+    if (!_triggerHotkeyUpdateReadyPromise) {
+      _triggerHotkeyUpdateReadyPromise = gsStorage
+        .getStorageJSON('session', 'gsTriggerHotkeyUpdate')
+        .then((stored) => {
+          // A visit that happened before this read resolved must win over the old value.
+          if (!_triggerHotkeyUpdate) _triggerHotkeyUpdate = Boolean(stored);
+        })
+        .catch((error) => {
+          _triggerHotkeyUpdateReadyPromise = null;
+          gsUtils.warning('tgs', 'ensureTriggerHotkeyUpdateReady', error);
+        });
+    }
+    return _triggerHotkeyUpdateReadyPromise;
+  }
+
+  function setTriggerHotkeyUpdate(value) {
+    _triggerHotkeyUpdate = value;
+    return gsStorage.saveStorage('session', 'gsTriggerHotkeyUpdate', value);
+  }
+
   async function isCurrentFocusedTab(tab) {
     const focusedWindowId = await gsStorage.getStorageJSON('session', 'gsCurrentFocusedWindowId');
     if (tab.windowId !== focusedWindowId) {
@@ -1112,7 +1144,7 @@ export const tgs = (function() {
    */
   function checkForTriggerUrls(tab, url) {
     if (gsUtils.isBrowserInternalURL(url, '://extensions/shortcuts')) {
-      gsStorage.saveStorage('session', 'gsTriggerHotkeyUpdate', true);
+      setTriggerHotkeyUpdate(true);
     }
   }
 
@@ -1756,7 +1788,8 @@ export const tgs = (function() {
     await gsStorage.saveStorage('session', 'gsCurrentFocusedTabIdByWindowId', tabByWindow);
 
     // If the tab focused before this was the keyboard shortcuts page, then update hotkeys on suspended pages
-    if (await gsStorage.getStorageJSON('session', 'gsTriggerHotkeyUpdate')) {
+    await ensureTriggerHotkeyUpdateReady();
+    if (_triggerHotkeyUpdate) {
       const oldHotkey = await gsStorage.getStorageJSON('session', 'gsSuspensionToggleHotkey');
       const newHotkey = await buildSuspensionToggleHotkey();
       if (oldHotkey !== newHotkey) {
@@ -1771,7 +1804,7 @@ export const tgs = (function() {
           }
         }
       }
-      await gsStorage.saveStorage('session', 'gsTriggerHotkeyUpdate', false);
+      await setTriggerHotkeyUpdate(false);
     }
 
     gsTabDiscardManager.unqueueTabForDiscard(focusedTab);
@@ -1801,7 +1834,7 @@ export const tgs = (function() {
     queueNewTabFocusTimer(tabId, windowId, focusedTab);
 
     if (gsUtils.isBrowserInternalURL(focusedTab.url, '://extensions/shortcuts')) {
-      await gsStorage.saveStorage('session', 'gsTriggerHotkeyUpdate', true);
+      await setTriggerHotkeyUpdate(true);
     }
 
     const discardAfterSuspend = await gsStorage.getOption(gsStorage.DISCARD_AFTER_SUSPEND);

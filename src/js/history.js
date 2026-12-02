@@ -1,4 +1,5 @@
 import  { gsChrome }              from './gsChrome.js';
+import  { collectForeignSuspenders } from './gsHistoryMigration.js'; // [FORK]
 import  { gsIndexedDb }           from './gsIndexedDb.js';
 import  { gsSession }             from './gsSession.js';
 import  { gsUtils }               from './gsUtils.js';
@@ -421,19 +422,10 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
     }
 
     const tabs = await chrome.tabs.query({});
-    const foundExts = {};
-    for (const tab of tabs) {
-      // console.log('tabs query', tab.url);
-      const url = new URL(tab.url || '');
-      if (url.protocol.match(/extension:$/i)
-        && url.pathname.match(/\/(suspend(ed)?|park).html$/i)
-        && url.host.toLowerCase() !== chrome.runtime.id
-      ) {
-        foundExts[url.host] ??= { name: knownExtensions[url.host] ?? url.host, count: 0 };
-        foundExts[url.host].count += 1;
-        // generateTabInfo(tab, url);
-      }
-    }
+    const foundExts = collectForeignSuspenders(tabs, {
+      knownExtensions,
+      ownExtensionId: chrome.runtime.id,
+    });
     const foundSorted       = Object.entries(foundExts).sort(([key1, val1], [key2, val2]) => val2 - val1);
     if (foundSorted.length) {
       const [key, val]      = foundSorted[0];

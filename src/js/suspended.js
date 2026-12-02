@@ -193,6 +193,15 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
   // on setUnloadTabHandler for why that read can't happen there).
   let _reloadUnsuspendBackground = false;
 
+  // K5: the beforeunload handler used to await isCurrentFocusedTab(), i.e. two
+  // chrome.storage.session reads, in the one handler that must finish its write before
+  // the page dies. Visibility is synchronous and already tracks the same question for a
+  // tab-level reload; keep it current with a listener instead of reading storage.
+  let _tabIsVisible = !document.hidden;
+  addEventListener('visibilitychange', () => {
+    _tabIsVisible = !document.hidden;
+  });
+
   // gsStorage persists all options as one blob under the 'gsSettings' key (see
   // gsStorage.saveSettings), not as individual per-option keys, so the change has to be
   // picked out of that blob's newValue rather than matched by RELOAD_UNSUSPEND_BACKGROUND
@@ -240,7 +249,7 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
     // if the url is changed then on reload the url will not match
     // if the tab is closed, the reload will never occur
     addEventListener('beforeunload', async (event) => {
-      if (_reloadUnsuspendBackground || await tgs.isCurrentFocusedTab(tab)) {
+      if (_reloadUnsuspendBackground || _tabIsVisible) {
         await tgs.setTabStatePropForTabId(tab.id, tgs.STATE_UNLOADED_URL, tab.url);
         gsUtils.log(tab.id, 'BeforeUnload triggered, marked as reload', tab.url);
       }
