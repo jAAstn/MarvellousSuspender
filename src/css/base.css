@@ -1,0 +1,159 @@
+@import url('tokens.css');
+
+/* ── Reset ──────────────────────────────────────────────────────────────── */
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  min-height: 100%;
+  /* Prevent flash of unstyled content while JS applies theme class */
+  visibility: hidden;
+}
+
+html {
+  box-sizing: border-box;
+  height: 100vh;
+  font-size: 16px;
+  overflow-x: hidden;
+  scrollbar-width: none;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: inherit;
+}
+
+/* ── Base ───────────────────────────────────────────────────────────────── */
+
+body {
+  min-height: 100%;
+  font-family: var(--font-sans);
+  font-size: var(--text-base);
+  line-height: 1.6;
+  background-color: var(--background);
+  color: var(--foreground);
+  -webkit-font-smoothing: antialiased;
+}
+
+strong {
+  font-weight: 600;
+}
+
+small {
+  font-size: smaller;
+}
+
+h1 {
+  font-family: var(--font-mono);
+  font-size: var(--text-2xl);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  margin: 0 0 var(--space-6);
+}
+
+h2 {
+  font-family: var(--font-mono);
+  font-size: var(--text-md);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  margin: 0 0 var(--space-4);
+}
+
+h3 {
+  font-family: var(--font-mono);
+  font-size: var(--text-base);
+  font-weight: 600;
+  margin: 0 0 var(--space-3);
+}
+
+p {
+  margin: 0 0 var(--space-4);
+}
+
+hr {
+  border: none;
+  border-top: 1px solid var(--border);
+  height: 0;
+  margin: var(--space-6) 0;
+}
+
+a {
+  color: var(--primary);
+  text-decoration: none;
+  cursor: pointer;
+  transition: color var(--duration-fast);
+}
+
+a:hover {
+  color: var(--primary-hover);
+  text-decoration: underline;
+}
+
+a.active {
+  cursor: default;
+  color: var(--muted-foreground);
+  pointer-events: none;
+  text-decoration: none;
+}
+
+/* ── Visibility utilities (used by JS) ──────────────────────────────────── */
+
+.hidden {
+  visibility: hidden;
+}
+
+/* Elements that must collapse (not just turn invisible) when hidden via JS.
+   The base .hidden only flips visibility, which would leave an empty gap. */
+#screenCaptureMethodContainer.hidden,
+#screenCapturePrecaptureContainer.hidden,
+#forceScreenCaptureContainer.hidden,
+#startupTabChecksWarning.hidden,
+#syncNote.hidden,
+.autoSuspendOption.hidden,
+#permissionsNoticeBanner.hidden,
+#backupNudgeNote.hidden,
+#downloadsPermissionMissingNote.hidden {
+  display: none;
+}
+
+.visible {
+  visibility: visible !important;
+}
+
+.reallyHidden {
+  display: none;
+}
+
+/* ── Layout utilities ───────────────────────────────────────────────────── */
+
+.fl {
+  float: left;
+  margin-right: var(--space-3);
+}
+
+.fr {
+  float: right;
+  margin-left: var(--space-3);
+}
+
+.center {
+  text-align: center;
+}
+
+.right {
+  text-align: right;
+}
+
+.italic {
+  font-style: italic;
+}
+
+.lesserText {
+  color: var(--muted-foreground);
+}
+
+.bottomMargin {
+  margin-bottom: var(--space-6) !important;
+}

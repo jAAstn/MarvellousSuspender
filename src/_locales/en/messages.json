@@ -591,6 +591,65 @@
   "html_options_always_suspend_custom_times_tooltip_line2b": {
     "message": "The first matching line wins. Lines starting with # are comments."
   },
+  "html_options_custom_times_test_btn": {
+    "message": "Test list"
+  },
+  "html_options_custom_times_modal_title": {
+    "message": "Open tabs matched by custom times:"
+  },
+  "html_options_custom_times_no_matches": {
+    "message": "There are no open tabs that match a custom auto-suspend rule."
+  },
+  "html_options_custom_times_invalid_lines": {
+    "message": "Ignored line(s): $count$",
+    "placeholders": {
+      "count": {
+        "content": "$1"
+      }
+    }
+  },
+  "html_options_custom_times_invalid_line": {
+    "message": "Line $line$: $reason$",
+    "placeholders": {
+      "line": {
+        "content": "$1"
+      },
+      "reason": {
+        "content": "$2"
+      }
+    }
+  },
+  "html_options_custom_times_invalid_no_separator": {
+    "message": "missing \": MINUTES\""
+  },
+  "html_options_custom_times_invalid_empty_pattern": {
+    "message": "empty pattern"
+  },
+  "html_options_custom_times_invalid_minutes": {
+    "message": "minutes must be a number of 0 or more"
+  },
+  "js_options_custom_times_minutes": {
+    "message": "$minutes$ min",
+    "placeholders": {
+      "minutes": {
+        "content": "$1"
+      }
+    }
+  },
+  "js_options_custom_times_never": {
+    "message": "never suspend"
+  },
+  "js_options_custom_times_match": {
+    "message": "$pattern$ → $minutes$",
+    "placeholders": {
+      "pattern": {
+        "content": "$1"
+      },
+      "minutes": {
+        "content": "$2"
+      }
+    }
+  },
   "html_options_whitelist_tooltip_line1": {
     "message": "Add the URL of each page you want to allow on a new line. For example:"
   },

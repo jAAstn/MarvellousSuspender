@@ -1,10 +1,10 @@
 /* critical.css — issue #168 (blinking white background switching tabs)
  *
- * Loaded before suspended.css/style.css in suspended.html's <head>, deliberately with
- * no @import of its own (unlike those two, which both @import tokens.css — a second
- * sequential request each). Its only job is painting html's background the instant this
- * file parses, closing the gap where the browser's own default white would otherwise
- * show for however long the two real, @import-chained stylesheets take to finish loading.
+ * Loaded before suspended.css/base.css in suspended.html's <head>, deliberately with
+ * no @import of its own (base.css @imports tokens.css — a sequential request). Its only
+ * job is painting html's background the instant this file parses, closing the gap where
+ * the browser's own default white would otherwise show for however long the two real,
+ * @import-chained stylesheets take to finish loading.
  *
  * Values match tokens.css's --background token exactly (light default here, dark
  * override below) so there's nothing to visibly hand off once those stylesheets land —

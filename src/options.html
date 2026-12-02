@@ -313,7 +313,13 @@ __MSG_html_options_always_suspend_custom_times_tooltip_line2a__
 __MSG_html_options_always_suspend_custom_times_tooltip_line2b__">
           <svg class="tooltipIcon icon" aria-hidden="true" focusable="false"><use href="img/icons.svg#circle-help"></use></svg>
         </span>
-        <textarea id="customSuspendTimes" class="option" rows="5" cols="50" spellcheck="false"></textarea>
+        <textarea id="customSuspendTimes" class="option" rows="5" cols="50" spellcheck="false"
+                  aria-describedby="customSuspendTimesNote"></textarea>
+        <a id="testCustomSuspendTimesBtn" href="#customSuspendTimesLbl"
+           data-i18n="__MSG_html_options_custom_times_test_btn__"></a>
+        <div class="gsNote gsNote--warn hidden" id="customSuspendTimesNote" role="note">
+          <span id="customSuspendTimesNoteText"></span>
+        </div>
       </div>
       <div class="formRow autoSuspendOption">
         <label id="neverSuspendGroupsLbl" data-i18n="__MSG_html_options_never_suspend_groups_title__"></label>
@@ -485,6 +491,17 @@ __MSG_html_options_suspend_force_screen_capture_tooltip_line6__">
     <p class="modalBody hidden" id="alwaysSuspendTestModalEmpty" data-i18n="__MSG_js_options_always_suspend_no_matches__"></p>
     <div class="modalActions">
       <button id="alwaysSuspendTestModalClose" class="btn" data-i18n="__MSG_html_options_whitelist_close__"></button>
+    </div>
+  </div>
+</div>
+
+<div class="modalOverlay hidden" id="customSuspendTimesModal" role="dialog" aria-modal="true" aria-labelledby="customSuspendTimesModalTitle">
+  <div class="modalDialog">
+    <p class="modalTitle" id="customSuspendTimesModalTitle" data-i18n="__MSG_html_options_custom_times_modal_title__"></p>
+    <ul class="modalList" id="customSuspendTimesModalList"></ul>
+    <p class="modalBody hidden" id="customSuspendTimesModalEmpty" data-i18n="__MSG_html_options_custom_times_no_matches__"></p>
+    <div class="modalActions">
+      <button id="customSuspendTimesModalClose" class="btn" data-i18n="__MSG_html_options_whitelist_close__"></button>
     </div>
   </div>
 </div>

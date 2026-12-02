@@ -1,5 +1,6 @@
 import  { gsChangelog }           from './gsChangelog.js';
 import  { gsChrome }              from './gsChrome.js';
+import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
 import  { gsMascot }              from './gsMascot.js';
 import  { gsNewsFeed }            from './gsNewsFeed.js';
 import  { gsPrecapture }          from './gsPrecapture.js';
@@ -191,6 +192,7 @@ import  { tgs }                   from './tgs.js';
 
       setScreenCaptureOptionsVisibility(settings[gsStorage.SCREEN_CAPTURE] !== '0');
       setAutoSuspendOptionsVisibility(parseFloat(settings[gsStorage.SUSPEND_TIME]) > 0);
+      renderCustomSuspendTimesFeedback(settings[gsStorage.CUSTOM_SUSPEND_TIMES]);
       setSyncNoteVisibility(!settings[gsStorage.SYNC_SETTINGS]);
       setStartupTabChecksWarningVisibility(settings[gsStorage.STARTUP_TAB_CHECKS]);
 
@@ -331,6 +333,100 @@ import  { tgs }                   from './tgs.js';
     );
   }
 
+  // [FORK] Q1: custom-times lines were parsed silently, so a typo simply stopped a
+  // rule from applying with no hint in the UI. The note under the textarea reports
+  // how many lines the parser ignored; the test dialog lists them with their reason.
+  function customTimesInvalidReason(reason) {
+    switch (reason) {
+      case 'no-separator': return gsUtils.getMessage('html_options_custom_times_invalid_no_separator');
+      case 'empty-pattern': return gsUtils.getMessage('html_options_custom_times_invalid_empty_pattern');
+      default: return gsUtils.getMessage('html_options_custom_times_invalid_minutes');
+    }
+  }
+
+  function formatCustomTimesMinutes(minutes) {
+    if (minutes === 0) return gsUtils.getMessage('js_options_custom_times_never');
+    const value = Number.isInteger(minutes) ? String(minutes) : minutes.toFixed(1);
+    return gsUtils.getMessage('js_options_custom_times_minutes', [value]);
+  }
+
+  function renderCustomSuspendTimesFeedback(raw) {
+    const { invalidLines } = gsCustomSuspend.parseCustomSuspendTimesDetailed(raw);
+    const noteEl = document.getElementById('customSuspendTimesNote');
+    const noteTextEl = document.getElementById('customSuspendTimesNoteText');
+    if (!noteEl || !noteTextEl) return invalidLines;
+    if (invalidLines.length === 0) {
+      noteEl.classList.add('hidden');
+      noteTextEl.textContent = '';
+      noteEl.removeAttribute('title');
+      return invalidLines;
+    }
+    noteTextEl.textContent = gsUtils.getMessage(
+      'html_options_custom_times_invalid_lines',
+      [String(invalidLines.length)],
+    );
+    noteEl.title = invalidLines
+      .map((entry) => gsUtils.getMessage(
+        'html_options_custom_times_invalid_line',
+        [String(entry.lineNo), customTimesInvalidReason(entry.reason)],
+      ))
+      .join('\n');
+    noteEl.classList.remove('hidden');
+    return invalidLines;
+  }
+
+  async function showCustomSuspendTimesTest() {
+    const textarea = document.getElementById('customSuspendTimes');
+    const { rules, invalidLines } = gsCustomSuspend.parseCustomSuspendTimesDetailed(textarea.value);
+    renderCustomSuspendTimesFeedback(textarea.value);
+
+    const listEl  = document.getElementById('customSuspendTimesModalList');
+    const emptyEl = document.getElementById('customSuspendTimesModalEmpty');
+    const modalEl = document.getElementById('customSuspendTimesModal');
+    listEl.replaceChildren();
+
+    for (const entry of invalidLines) {
+      const li = document.createElement('li');
+      li.className = 'lesserText';
+      li.textContent = gsUtils.getMessage(
+        'html_options_custom_times_invalid_line',
+        [String(entry.lineNo), customTimesInvalidReason(entry.reason)],
+      );
+      listEl.appendChild(li);
+    }
+
+    const tabs = await gsChrome.tabsQuery();
+    let matchCount = 0;
+    for (const tab of tabs) {
+      if (gsUtils.isSpecialTab(tab)) continue;
+      const url = gsUtils.isSuspendedTab(tab) ? gsUtils.getOriginalUrl(tab.url) : tab.url;
+      if (!url) continue;
+      const rule = gsCustomSuspend.getCustomSuspendRuleForUrl(rules, url);
+      if (!rule) continue;
+
+      matchCount += 1;
+      const li = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = '#';
+      const label = url.length > 55 ? `${url.substring(0, 52)}...` : url;
+      link.textContent = `${gsUtils.getMessage('js_options_custom_times_match', [
+        rule.pattern,
+        formatCustomTimesMinutes(rule.minutes),
+      ])} · ${label}`;
+      link.addEventListener('click', async (event) => {
+        event.preventDefault();
+        modalEl.classList.add('hidden');
+        await gsChrome.tabsUpdate(tab.id, { active: true });
+        await gsChrome.windowsUpdate(tab.windowId, { focused: true });
+      });
+      li.appendChild(link);
+      listEl.appendChild(li);
+    }
+
+    emptyEl.classList.toggle('hidden', matchCount > 0 || invalidLines.length > 0);
+    modalEl.classList.remove('hidden');
+  }
+
   function handleChange(element) {
     return async () => {
       const pref = elementPrefMap[element.id];
@@ -362,6 +458,9 @@ import  { tgs }                   from './tgs.js';
       }
       else if (pref === gsStorage.STARTUP_TAB_CHECKS) {
         setStartupTabChecksWarningVisibility(getOptionValue(element));
+      }
+      else if (pref === gsStorage.CUSTOM_SUSPEND_TIMES) {
+        renderCustomSuspendTimesFeedback(getOptionValue(element));
       }
       else if (pref === gsStorage.SYNC_SETTINGS) {
         // we only really want to show this on load. not on toggle
@@ -614,6 +713,22 @@ import  { tgs }                   from './tgs.js';
 
     document.getElementById('alwaysSuspendTestModal').addEventListener('click', (event) => {
       if (event.target.id === 'alwaysSuspendTestModal') {
+        event.target.classList.add('hidden');
+      }
+    });
+
+    // [FORK] Q1: dry-run the custom-times rules against the open tabs
+    document.getElementById('testCustomSuspendTimesBtn').onclick = async (event) => {
+      event.preventDefault();
+      await showCustomSuspendTimesTest();
+    };
+
+    document.getElementById('customSuspendTimesModalClose').onclick = () => {
+      document.getElementById('customSuspendTimesModal').classList.add('hidden');
+    };
+
+    document.getElementById('customSuspendTimesModal').addEventListener('click', (event) => {
+      if (event.target.id === 'customSuspendTimesModal') {
         event.target.classList.add('hidden');
       }
     });

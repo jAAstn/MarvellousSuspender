@@ -4,6 +4,26 @@ import { gsUtils }   from './gsUtils.js';
 
 'use strict';
 
+// Session snapshots arrive roughly once a second while tabs are active (see
+// tgs.queueSessionTimer). Each write used to cost an index read of the full session
+// followed by a full put, even when nothing had changed. Two caches cut that down:
+//   - id:     the row key per sessionId, so a write no longer needs the read first
+//   - sig:    a signature of the last written row (date excluded), so an unchanged
+//             snapshot is not written at all
+// Both are invalidated by every path in this module instance that deletes or rewrites a
+// row. Saved sessions (`_` prefix) are edited by the history page in another context, so
+// their write is never skipped; only the current-session snapshot, which the background
+// owns, uses the signature skip. The row-id cache is still safe for saved sessions.
+const _sessionWriteCache = new Map();
+
+function buildSessionSignature(session) {
+  // `date` is rewritten on every save and is not part of the state being watched.
+  // Everything else (windows, tabs incl. pinned/favIconUrl, tabGroups, restore-point
+  // fields) has to change the signature, or a real change would be skipped.
+  const { date: _date, id: _id, ...rest } = session;
+  return JSON.stringify(rest);
+}
+
 export const gsIndexedDb = {
   DB_SERVER:   'tgs',
   // Bumped to 5 specifically to force upgrade() to actually run again for anyone who'd
@@ -399,26 +419,60 @@ export const gsIndexedDb = {
     }
   },
 
+  // Returns true when a row was written and false when the snapshot was unchanged and
+  // skipped. Callers that ignore the result (the periodic session timer) keep working as
+  // before; the return value exists so the behaviour is testable.
   updateSession: async function(session) {
     try {
-      const db = await gsIndexedDb.getDb();
       const tableName = session.sessionId.indexOf('_') === 0
         ? gsIndexedDb.DB_SAVED_SESSIONS
         : gsIndexedDb.DB_CURRENT_SESSIONS;
+      const signature = buildSessionSignature(session);
+      const cached = _sessionWriteCache.get(session.sessionId);
+      // Saved sessions (`_` prefix) are edited by the history page in another context, so
+      // their signature cache cannot prove the row is unchanged. Only the current-session
+      // snapshot is owned by the background; skip unchanged writes there only.
+      const canSkipUnchanged = session.sessionId.indexOf('_') !== 0;
+      if (canSkipUnchanged && cached && cached.tableName === tableName && cached.signature === signature) {
+        return false;
+      }
 
-      const matchingSession = await gsIndexedDb.fetchSessionBySessionId(session.sessionId);
-      if (matchingSession) {
+      const db = await gsIndexedDb.getDb();
+      let rowId = cached && cached.tableName === tableName ? cached.id : undefined;
+      if (rowId === undefined) {
+        const matchingSession = await gsIndexedDb.fetchSessionBySessionId(session.sessionId);
+        if (matchingSession) rowId = matchingSession.id;
+      }
+
+      session.date = new Date().toISOString();
+      if (rowId !== undefined && rowId !== null) {
         gsUtils.log('gsIndexedDb', 'Updating existing session: ' + session.sessionId);
-        session.id   = matchingSession.id;
-        session.date = new Date().toISOString();
+        session.id = rowId;
         await db.put(tableName, session);
       } else {
         gsUtils.log('gsIndexedDb', 'Creating new session: ' + session.sessionId);
-        await db.add(tableName, session);
+        rowId = await db.add(tableName, session);
+        if (rowId !== undefined && rowId !== null) session.id = rowId;
       }
+      _sessionWriteCache.set(session.sessionId, {
+        tableName,
+        id: rowId,
+        signature,
+      });
+      return true;
     } catch (e) {
+      // A failed write leaves the cache pointing at a row that may be stale or absent;
+      // the next call must read again rather than trust it.
+      _sessionWriteCache.delete(session.sessionId);
       gsUtils.error('gsIndexedDb', e);
+      return false;
     }
+  },
+
+  // Test/debug hook: forget every cached session row id and signature. Not called by the
+  // extension itself; the individual delete paths below invalidate their own entry.
+  clearSessionWriteCache: function() {
+    _sessionWriteCache.clear();
   },
 
   fetchCurrentSessions: async function() {
@@ -530,6 +584,7 @@ export const gsIndexedDb = {
       const db = await gsIndexedDb.getDb();
       await db.clear(gsIndexedDb.DB_CURRENT_SESSIONS);
       await db.clear(gsIndexedDb.DB_SAVED_SESSIONS);
+      _sessionWriteCache.clear();
     } catch (e) {
       gsUtils.error('gsIndexedDb', e);
     }
@@ -572,7 +627,9 @@ export const gsIndexedDb = {
       if (results.length > 0) {
         await db.delete(tableName, results[0].id);
       }
+      _sessionWriteCache.delete(sessionId);
     } catch (e) {
+      _sessionWriteCache.delete(sessionId);
       gsUtils.error('gsIndexedDb', e);
     }
   },
@@ -598,6 +655,9 @@ export const gsIndexedDb = {
             ...keys.slice(0, keys.length - maxCount).map(key => tx.store.delete(key)),
             tx.done,
           ]);
+          // The trim can delete the current session's row; a cached row id would then
+          // make the next put re-create it with an explicit key.
+          if (tableName === gsIndexedDb.DB_CURRENT_SESSIONS) _sessionWriteCache.clear();
         }
       }
     } catch (e) {

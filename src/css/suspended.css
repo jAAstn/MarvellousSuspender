@@ -1,6 +1,6 @@
-@import url('tokens.css');
+/* tokens.css is imported by base.css, which suspended.html loads alongside this file. */
 
-/* style.css is included in addition to this file */
+/* base.css provides the reset, body typography and visibility utilities. */
 
 body.suspended-page:not(.img-preview-mode) {
     display: flex;

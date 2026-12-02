@@ -19,7 +19,6 @@ import  { gsStorage }             from './gsStorage.js';
 import  { gsUtils }               from './gsUtils.js';
 
 export const gsCustomSuspend = (() => {
-  'use strict';
 
   // ── 1. Custom Auto-Suspend Times ──────────────────────────────────────────
 
@@ -36,6 +35,50 @@ export const gsCustomSuspend = (() => {
    */
 
   /**
+   * Parst die Textliste aus den Optionen und meldet zusätzlich, welche Zeilen
+   * verworfen wurden und warum. Die reine Parser-Funktion bleibt die einzige
+   * Quelle der Regeln; `parseCustomSuspendTimes()` ist nur ihr Regel-Ergebnis.
+   *
+   * @param   {string | undefined | null} raw
+   * @returns {{ rules: CustomSuspendRule[], invalidLines: { lineNo: number, line: string, reason: string }[] }}
+   */
+  function parseCustomSuspendTimesDetailed(raw) {
+    /** @type {CustomSuspendRule[]} */
+    const rules = [];
+    /** @type {{ lineNo: number, line: string, reason: string }[]} */
+    const invalidLines = [];
+    if (!raw || typeof raw !== 'string') {
+      return { rules, invalidLines };
+    }
+    const lines = raw.split('\n');
+    for (let index = 0; index < lines.length; index += 1) {
+      const line = lines[index].trim();
+      if (!line || line.startsWith('#') || line.startsWith('//')) {
+        continue;
+      }
+      // Am *letzten* Doppelpunkt trennen, damit `https://…:30` funktioniert.
+      const sep = line.lastIndexOf(':');
+      if (sep <= 0) {
+        invalidLines.push({ lineNo: index + 1, line, reason: sep < 0 ? 'no-separator' : 'empty-pattern' });
+        continue;
+      }
+      const pattern    = line.substring(0, sep).trim();
+      const minutesRaw = line.substring(sep + 1).trim().replace(',', '.');
+      const minutes    = parseFloat(minutesRaw);
+      if (!pattern) {
+        invalidLines.push({ lineNo: index + 1, line, reason: 'empty-pattern' });
+        continue;
+      }
+      if (minutesRaw === '' || isNaN(minutes) || minutes < 0) {
+        invalidLines.push({ lineNo: index + 1, line, reason: 'invalid-minutes' });
+        continue;
+      }
+      rules.push({ pattern, minutes });
+    }
+    return { rules, invalidLines };
+  }
+
+  /**
    * Parst die Textliste aus den Optionen. Eine Regel pro Zeile im Format
    * `PATTERN : MINUTES`. Komma als Dezimaltrenner erlaubt. Zeilen, die mit
    * `#` oder `//` beginnen, sind Kommentare. Ungültige Zeilen werden ignoriert.
@@ -45,30 +88,7 @@ export const gsCustomSuspend = (() => {
    * @returns {CustomSuspendRule[]}
    */
   function parseCustomSuspendTimes(raw) {
-    /** @type {CustomSuspendRule[]} */
-    const rules = [];
-    if (!raw || typeof raw !== 'string') {
-      return rules;
-    }
-    for (const rawLine of raw.split('\n')) {
-      const line = rawLine.trim();
-      if (!line || line.startsWith('#') || line.startsWith('//')) {
-        continue;
-      }
-      // Am *letzten* Doppelpunkt trennen, damit `https://…:30` funktioniert.
-      const sep = line.lastIndexOf(':');
-      if (sep <= 0) {
-        continue;
-      }
-      const pattern    = line.substring(0, sep).trim();
-      const minutesRaw = line.substring(sep + 1).trim().replace(',', '.');
-      const minutes    = parseFloat(minutesRaw);
-      if (!pattern || minutesRaw === '' || isNaN(minutes) || minutes < 0) {
-        continue;
-      }
-      rules.push({ pattern, minutes });
-    }
-    return rules;
+    return parseCustomSuspendTimesDetailed(raw).rules;
   }
 
   /**
@@ -102,20 +122,33 @@ export const gsCustomSuspend = (() => {
   }
 
   /**
+   * Liefert die erste passende Regel (nicht nur ihre Minuten), damit die
+   * Options-Seite im Testdialog zeigen kann, *welche* Zeile gegriffen hat.
+   *
    * @param   {CustomSuspendRule[]} rules
    * @param   {string | undefined}  url
-   * @returns {number | null}  Minuten der ersten passenden Regel oder null
+   * @returns {CustomSuspendRule | null}
    */
-  function getCustomSuspendMinutesForUrl(rules, url) {
+  function getCustomSuspendRuleForUrl(rules, url) {
     if (!url || !rules.length) {
       return null;
     }
     for (const rule of rules) {
       if (testPattern(rule.pattern, url)) {
-        return rule.minutes;
+        return rule;
       }
     }
     return null;
+  }
+
+  /**
+   * @param   {CustomSuspendRule[]} rules
+   * @param   {string | undefined}  url
+   * @returns {number | null}  Minuten der ersten passenden Regel oder null
+   */
+  function getCustomSuspendMinutesForUrl(rules, url) {
+    const rule = getCustomSuspendRuleForUrl(rules, url);
+    return rule ? rule.minutes : null;
   }
 
   // Memo: gsStorage.getOption() liest bei jedem Aufruf aus chrome.storage.local
@@ -131,7 +164,7 @@ export const gsCustomSuspend = (() => {
    * @returns {CustomSuspendRule[]}
    */
   function rulesFromRaw(raw) {
-    const key = raw || '';
+    const key = raw ?? '';
     if (key !== _memoRaw) {
       _memoRaw   = key;
       _memoRules = parseCustomSuspendTimes(key);
@@ -287,12 +320,12 @@ export const gsCustomSuspend = (() => {
     if (!url.searchParams.has('uri')) {
       return null;
     }
-    const originalUrl = url.searchParams.get('uri') || '';
+    const originalUrl = url.searchParams.get('uri') ?? '';
     if (!/^(https?|file|ftp):/i.test(originalUrl)) {
       return null;
     }
-    const title   = url.searchParams.get('ttl') || originalUrl;
-    const favicon = url.searchParams.get('favicon') || undefined;
+    const title   = url.searchParams.get('ttl') ?? originalUrl;
+    const favicon = url.searchParams.get('favicon') ?? undefined;
     return gsUtils.generateSuspendedUrl(originalUrl, title, '0', favicon);
   }
 
@@ -322,7 +355,9 @@ export const gsCustomSuspend = (() => {
   return {
     // 1
     parseCustomSuspendTimes,
+    parseCustomSuspendTimesDetailed,
     testPattern,
+    getCustomSuspendRuleForUrl,
     getCustomSuspendMinutesForUrl,
     getCustomSuspendRules,
     resolveSuspendTime,
