@@ -124,7 +124,7 @@ Dies ist ein persönlicher Fork, der dem Upstream täglich folgt und wenige, kla
 | Feature | Kurz |
 |---|---|
 | **Eigene Auto-Suspend-Zeiten pro URL** | Optionen → Auto-Suspend: `MUSTER : MINUTEN` pro Zeile (Substring, `*`-Wildcard, `/regex/`), erste Zeile gewinnt, `0` = nie. Greift auch bei globalem „Never“. |
-| **Popup-Anzeige** | „Wird nach X Min./Std. ausgesetzt (eigene Regel)“ unter dem Tab-Status. |
+| **Popup-Anzeige** | „Wird nach X Min./Std. ausgesetzt (eigene Regel)“ unter dem Tab-Status; eine Regel `0` markiert auch das „Nie“ mit `(eigene Regel)`. |
 | **Favicon-Durchreichung** | Per Script gesetzte `data:`-Favicons überleben den Suspend. |
 | **Verlaufs-Bereinigung** | `suspended.html`-Platzhalter landen nicht mehr im Chrome-Verlauf. |
 | **ZeroRAM-Migration** | Session-Manager → Migrate übernimmt Tabs von ZeroRAM Suspender. |
@@ -132,6 +132,10 @@ Dies ist ein persönlicher Fork, der dem Upstream täglich folgt und wenige, kla
 
 **Technik:** Die gesamte Fork-Logik liegt in `src/js/gsCustomSuspend.js`; Upstream-Dateien enthalten nur
 Ein-Zeilen-Hooks mit `[FORK]`-Marker (`grep -rn "\[FORK\]" src`). i18n nur `en` + `de`.
+
+**Aktueller Stand (02.12.2026):** Manifest **9.1.0.3** auf dem Arbeitsbranch
+`testing-bevor-merging-zu-eigen-+-mast`; Unit-Suite **45 Dateien / 612 Tests**, E2E **42/42**,
+`npm run lint:ci` grün (Legacy-Baseline 849), `npx grunt zip` baut `tms-9.1.0.3.zip`.
 
 **Dokumentation:** [`docs/README.md`](docs/README.md) – insbesondere
 [`PERSOENLICHE_AENDERUNGEN.md`](docs/PERSOENLICHE_AENDERUNGEN.md) (Katalog),

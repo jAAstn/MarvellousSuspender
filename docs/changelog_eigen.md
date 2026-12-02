@@ -6,8 +6,8 @@
 > mitaufgeführt (Details: [PERSOENLICHE_AENDERUNGEN.md](PERSOENLICHE_AENDERUNGEN.md)).
 >
 > **Bezugspunkte:**
-> - Upstream-Basis: `upstream/master` (Commit `e71b4ba9`, v9.1.0), Manifest **9.1.0.2**
-> - Arbeitsbranch: `eigen-9.1.0-neu` (Merge-Ziel `master`, siehe
+> - Upstream-Basis: `upstream/master` (Commit `adebe431`, v9.1.0), Manifest **9.1.0.3**
+> - Arbeitsbranch: `testing-bevor-merging-zu-eigen-+-mast` (Merge-Ziel `master`, siehe
 >   [UPSTREAM_UPDATE.md](UPSTREAM_UPDATE.md))
 > - Upstream-`CHANGELOG.md`: unsere Einträge stehen dort zusätzlich gespiegelt am **Dateiende** unter
 >   „Fork-Änderungen (jAAstn/MarvellousSuspender)“, nicht im Upstream-`[Unreleased]`.
@@ -18,17 +18,56 @@
 
 ---
 
+## [Fork] 2026-12-02 (13) — Reload-History und Hot-Path-Welle 3
+
+### Behoben
+- **History beim Reload-Unsuspend** (`c68a8110`): Der neueste Original-URL-Visit wird beim
+  Suspend im Tab-State festgehalten und nach `chrome.tabs.update` gezielt per `deleteRange`
+  entfernt; alte Zustände fallen auf den neuesten Visit zurück. Der neue E2E-Test
+  (`1f28386a`) prüft Suspend → Reload → Unsuspend und beobachtet den Platzhalter-Eintrag per
+  `onVisited` + `getVisits`, bevor der Cleanup ihn entfernt.
+
+### Geändert
+- **H4 – Timer-Sweep** (`tgs.js`): Charging, Fokusfenster, Fokus-Map und die relevanten
+  Optionen werden einmal pro Sweep gelesen statt pro Tab; der Einzelpfad bleibt unverändert.
+  Die Schutzsemantik liegt jetzt in `gsUtils.isProtectedActiveTab()` (optionaler Snapshot),
+  damit Einzel- und Sammelpfad nicht auseinanderlaufen. Test: `tests/tgs.resetAllTimers.test.js`
+  (Read-Zahl plus Fokus-/Aktiv-Schutz, Battery-Timeout und Custom-0).
+- **H6 – Browser-URL-Regex** (`gsUtils.js`): Default-Schema ist eine Modul-Konstante, das
+  `://extensions/shortcuts`-Suffix wird einmal kompiliert; `.test()` statt `.match()`.
+- **H8 – App-Fenster-Cache** (`gsUtils.js`, `background.js`): Der Fenstertyp wird pro Window
+  gecacht und bei `windows.onRemoved` invalidiert; Fehlschläge werden nicht gecacht. Eine
+  Generationsnummer verhindert, dass ein spätes `chrome.windows.get()` den Typ nach dem Remove
+  wieder einträgt. Der Cache ist nur im Service Worker aktiv; Seitenkontexte (Options, Backup,
+  Popup) cachen nicht, weil sie keinen `windows.onRemoved`-Listener haben. Tests:
+  `tests/gsUtils.hotpathCaches.test.js`, `tests/background.externalMessage.test.js`.
+- **QoL – Custom-0 im Popup** (`popup.js`, `gsCustomSuspend.js`): Eine URL-Regel `0` hängt
+  ` (custom)` an „Automatic tab suspension disabled.“; die globale Never-Einstellung bleibt
+  unmarkiert. Tests: `tests/gsCustomSuspend.popupDetail.test.js`.
+- **Lint-Gate** (`eslint.config.mjs`, `lint-baseline.json`): `tests/e2e/.tools` wird ignoriert;
+  Baseline auf 849 Einträge aktualisiert, `npm run lint:ci` wieder grün.
+- **Doku-Refresh:** Roadmap, Architektur, Kontext, Testing, Performance-Audit, Katalog und
+  README auf Branch/Manifest/Testzahlen gezogen.
+
+### Verifikation
+- `npm test`: **45 Dateien / 612 Tests**, alle grün.
+- E2E: **42/42** in Chrome for Testing 157.
+- `npm run lint:ci`: grün; `npx grunt zip`: `build/zip/tms-9.1.0.3.zip`.
+
+---
+
 ## [Fork] 2026-11-09 (12) — Neuaufbau auf Upstream 9.1.0
 
 ### Geändert
 - **Sauberer Neuaufbau statt manuellem Merge:** `eigen-9.1.0-neu` wurde von `upstream/master`
   (`e71b4ba9`, v9.1.0) angelegt und der persönliche Stand `7aeb8e45..eigen-+-mast` als
   3-Wege-Patch angewendet. Die 9.1.0-Release- und Security-Commits sind damit vollständig
-  enthalten; der alte Branch bleibt als `backup/vor-neuaufbau-9.1.0.2` gesichert.
+  enthalten; der alte Branch war als `backup/vor-neuaufbau-9.1.0.2` gesichert und existiert
+  heute nur noch in der Git-Historie.
 - **Konflikte bewusst gelöst:** Upstream-Struktur gewinnt, Fork-Hooks bleiben erhalten.
   Nicht übernommen wurden die nicht gemergte Missing-Tabs-Funktion (#455), der Tab-Health-Flag
-  (#551 ist upstream), die alten `style.css`-Hacks, `fr-FR` und die Security-Helfer, die 9.1.0
-  selbst mitbringt.
+  (#551 ist upstream; der Hook ist inzwischen wieder aktiv, siehe Katalog §7), die alten
+  `style.css`-Hacks, `fr-FR` und die Security-Helfer, die 9.1.0 selbst mitbringt.
 - **BOM entfernt:** `src/_locales/en/messages.json` begann mit `EF BB BF`; das ist eine
   plausible Ursache für den Chrome-Ladefehler des alten Stamms.
 - **Sichere Ausgabe:** Popup-Zeitdetail läuft über `textContent` und ein echtes

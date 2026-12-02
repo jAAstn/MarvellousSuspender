@@ -14,10 +14,12 @@ git remote -v
 
 Branches:
 - `master` – Spiegel von `upstream/master` (keine eigenen Commits, nur fast-forward).
-  `upstream/master` steht auf v9.1.0 (`e71b4ba9`); der Release-Tag ist `f12709e2`.
-- `eigen-9.1.0-neu` – **aktiver Arbeitsbranch** (Manifest 9.1.0.2, neu auf `upstream/master`)
-- `backup/vor-neuaufbau-9.1.0.2` – Sicherung des alten, manuell gemergten Stands
-- `eigen-+-mast` – älterer Stand, nur noch Referenz
+  `upstream/master` steht auf v9.1.0 (`adebe431`, 12.11.2026).
+- `testing-bevor-merging-zu-eigen-+-mast` – **aktiver Arbeitsbranch** (Manifest 9.1.0.3,
+  133 eigene Commits voraus, ein Upstream-Commit dahinter)
+- `eigen-9.1.0-neu` – vorheriger Neuaufbau, nur noch Referenz
+- Ältere Arbeitsstände und Backups existieren nur noch in der Git-Historie, nicht als
+  gepflegte Branches.
 
 ## Grundprinzip
 
@@ -41,7 +43,7 @@ git merge --ff-only upstream/master
 git push origin master        # optional
 
 # 3. In den Arbeitsbranch mergen
-git checkout eigen-9.1.0-neu
+git checkout testing-bevor-merging-zu-eigen-+-mast
 git merge master
 ```
 
@@ -70,8 +72,8 @@ git merge --continue
 ### Pflicht-Checks nach jedem Merge
 
 ```sh
-# a) Alle Hook-Stellen noch vorhanden? (Soll: 37 Vorkommen außerhalb gsCustomSuspend.js, Stand 11/2026)
-grep -rn "\[FORK\]" src --include=*.js --include=*.html --include=*.css | grep -v gsCustomSuspend.js | wc -l
+# a) Alle Hook-Stellen noch vorhanden? (Soll: 40 Vorkommen außerhalb gsCustomSuspend.js, Stand 12/2026)
+grep -ro "\[FORK\]" src --include=*.js --include=*.html --include=*.css | grep -v gsCustomSuspend.js | wc -l
 
 # b) Signaturen, die der Fork erweitert, noch kompatibel?
 grep -n "generateSuspendedUrl" src/js/*.js          # alle Aufrufe mit 4. Argument?
@@ -84,8 +86,9 @@ npx eslint --quiet src/js/gsCustomSuspend.js src/js/tgs.js src/js/gsTabSuspendMa
 # d) Locale-JSON valide?
 node -e "for (const l of ['en','de']) JSON.parse(require('fs').readFileSync('src/_locales/'+l+'/messages.json','utf8').replace(/^\uFEFF/,''))"
 
-# e) Unit-Tests (Soll: 513/514; die Numeric-0-Oddity ist bekannt)
+# e) Unit-Tests (Soll: 612/612 grün)
 npm test
+npm run lint:ci
 
 # f) Manuelle Tests → docs/TESTING.md
 ```
@@ -112,8 +115,8 @@ npm test
 ### Tests nach dem Merge
 
 Die Suite ist seit 28.10.2026 fester Bestandteil des Branches (Vitest, `npm test`). Nach jedem
-Merge gilt: **513/514** müssen grün bleiben; die eine rote Numeric-0-Erwartung ist bekannt
-(siehe [TESTING.md](TESTING.md)). Neue Fork-Logik braucht einen Test unter `tests/`
+Merge gilt: **612/612** müssen grün bleiben (siehe [TESTING.md](TESTING.md)). Neue Fork-Logik
+braucht einen Test unter `tests/`
 (`AGENTS.md`, Definition of Done).
 
 ## Alternative: Rebase statt Merge
@@ -121,11 +124,11 @@ Merge gilt: **513/514** müssen grün bleiben; die eine rote Numeric-0-Erwartung
 Wenn eine lineare Historie gewünscht ist:
 
 ```sh
-git checkout eigen-9.1.0-neu
+git checkout testing-bevor-merging-zu-eigen-+-mast
 git rebase master
 # Konflikte wie oben lösen, dann:
 git rebase --continue
-git push --force-with-lease origin eigen-9.1.0-neu
+git push --force-with-lease origin testing-bevor-merging-zu-eigen-+-mast
 ```
 
 Nachteil: Force-Push; Vorteil: Fork-Commits bleiben als saubere, kleine Commits oben auf.

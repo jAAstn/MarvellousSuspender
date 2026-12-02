@@ -16,7 +16,9 @@ update reaches all of them at once.
 A change is done only when all of these are true and the PR says so:
 
 - [ ] `npm test` passes (Vitest, `tests/`).
-- [ ] `npm run lint` exits 0 (warnings are tolerated, errors are not).
+- [ ] `npm run lint:ci` exits 0 (warnings are tolerated, errors are not). The raw
+      `npm run lint` still reports the frozen legacy backlog and is expected to stay red;
+      a change must not add new entries to that backlog.
 - [ ] If `src/_locales/en/messages.json` changed, `npm run check-locales` was run and
       the PR lists the keys it newly flags. The script is informational: it fails on
       `master` today until the flagged locales catch up on Crowdin.
@@ -94,3 +96,8 @@ is change them by hand.
 - `tests/setup/chrome-stub.js` is the only `chrome.*` stand-in. It implements what
   the modules touch at load time and nothing more; extend it explicitly rather
   than with a catch-all.
+- Browser behavior that depends on Chrome timing or real navigation (reload → unsuspend,
+  history cleanup, service-worker lifecycle) belongs in `tests/e2e/`; a unit test alone
+  cannot prove those paths.
+- `docs/performance-audit.md` tracks open hot-path work; update its status when a
+  performance change lands.

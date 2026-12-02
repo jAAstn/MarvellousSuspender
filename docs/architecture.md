@@ -1,8 +1,8 @@
 # Architektur – The Marvellous Suspender (Fork)
 
-> **Stand:** 09.11.2026 · Manifest **9.1.0.2** · Branch `eigen-9.1.0-neu`
-> Upstream-Basis: 9.1.0-Release-Linie (`upstream/release/9.1.0`), nicht `upstream/master`
-> (dort steht noch 9.0.3). Manifest V3, `minimum_chrome_version: 110`.
+> **Stand:** 02.12.2026 · Manifest **9.1.0.3** · Branch `testing-bevor-merging-zu-eigen-+-mast`
+> Upstream-Basis: `upstream/master` (`adebe431`, v9.1.0). Manifest V3,
+> `minimum_chrome_version: 110`.
 > Keine Build-Pipeline für den Code selbst – `src/` ist direkt als „Load unpacked“ ladbar.
 > `grunt` erzeugt nur ZIP/CRX (`build/`), schaltet Debug-Flags um und ersetzt OAuth-Secrets.
 
@@ -23,7 +23,7 @@ wird, geht über `chrome.storage` (local/session/sync) oder `chrome.runtime.send
 ## Kern-Module (`src/js/`)
 
 ```
-background.js ──► tgs.js (Controller, ~2.450 Zeilen)
+background.js ──► tgs.js (Controller, ~2.659 Zeilen)
                     ├─ gsTabSuspendManager.js   Suspend-Queue (3 parallel, 60 s Timeout), Screenshot via SnapDOM
                     ├─ gsTabDiscardManager.js   Discard-Queue (chrome.tabs.discard)
                     ├─ gsTabCheckManager.js     Startup-/Health-Checks suspendierter Tabs, Re-Init
@@ -112,18 +112,22 @@ Die Datenpfade in `suspended.js` (`setUrl`, `setTitle`, `setReason`) und in `his
 appWindow, groupedTab, tabGroup, noConnectivity, charging, blockedFile, never, loading, unknown`.
 Berechnet in `tgs.calculateTabStatus()`; treibt Popup-Text, Action-Icon (`setIconStatus`) und Debug-Seite.
 Seit dem Performance-Pass laufen die unabhängigen Schutz-Prüfungen parallel; die Auswertungsreihenfolge
-und damit der gemeldete Status bleiben unverändert.
+und damit der gemeldete Status bleiben unverändert. Seit 02.12.2026 hoistet der Timer-Sweep
+Charging/Fokus-Optionen einmal pro Lauf, cached `gsUtils.isBrowserInternalURL()` seine RegExp und
+`gsUtils.isTabInAppWindow()` den Fenstertyp (Invalidierung über `windows.onRemoved`).
 
 ## Build / Tooling
 
 - `npm test` – Vitest 5 (`vitest.config.mjs`, `environment: 'node'`), Setup
-  `tests/setup/chrome-stub.js`. **31 Dateien, 514 Tests; 513 grün, 1 bekannte Altlast**
-  (`gsTabSuspendManager.eligibility.test.js`: numerische `0` als `SUSPEND_TIME`).
-- `npm run test:e2e` – separater Lauf (`vitest.e2e.config.mjs`, `tests/e2e/`), nicht Teil von `npm test`.
-- `npm run lint` – ESLint 9 flat config (`eslint.config.mjs`), Baseline mit **1.061** Einträgen.
-  Aktueller Stand: **129 Errors, 760 Warnungen** (Altlasten; `npm run lint:ci` ist derzeit rot,
-  weil einige neuere Testzeilen noch nicht in der Baseline stehen).
-- `npm run check-locales` – vergleicht alle Locales mit `en`; Fork-Keys nur in `en`+`de` → 17 Locales mit „11 missing“ erwartet (Exit 1, informativ).
+  `tests/setup/chrome-stub.js`. **45 Dateien, 612 Tests, alle grün.** Die frühere
+  Numeric-0-Abweichung ist inzwischen durch die Upstream-Semantik geschlossen.
+- `npm run test:e2e` – separater Chrome-for-Testing-Lauf (`vitest.e2e.config.mjs`, `tests/e2e/`),
+  nicht Teil von `npm test`; zuletzt **42/42** grün (Chrome 157).
+- `npm run lint` – ESLint 9 flat config (`eslint.config.mjs`), Legacy-Backlog mit
+  **849** eingefrorenen Einträgen. `npm run lint:ci` ist grün; der rohe Lauf meldet weiterhin
+  **119 Errors, 757 Warnungen** (Stand 02.12.2026) und ist erwartungsgemäß rot.
+- `npm run check-locales` – vergleicht alle Locales mit `en`; Fork-Keys nur in `en`+`de` →
+  16 Locales mit „11 missing“ erwartet (Exit 1, informativ).
 - `npx grunt zip` – kopiert `src/` nach `build/`, ersetzt Debug-Flags/OAuth-Secret, packt
-  `build/zip/tms-9.1.0.2.zip`.
+  `build/zip/tms-9.1.0.3.zip`.
 - Crowdin (`crowdin.yml`) für Übersetzungen; `l10n_master`-Branch im Upstream.

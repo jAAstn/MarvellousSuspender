@@ -14,6 +14,9 @@ export default defineConfig(
     ignores: [
       'node_modules',
       'build',
+      // Chrome for Testing used by the local E2E harness is a generated, git-ignored
+      // download; it contains vendor JS with parse errors that are not this project's.
+      'tests/e2e/.tools',
       'src/js/idb.js',
       'src/js/snapdom.js',
     ],

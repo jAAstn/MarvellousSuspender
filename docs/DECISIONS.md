@@ -15,11 +15,11 @@ jedes Feature einen Test.
 **Entscheidung:** Vitest 5 als Dev-Dependency, `vitest.config.mjs` mit `environment: 'node'`,
 Setup `tests/setup/chrome-stub.js`, Tests unter `tests/`. Der Stub ist explizit und wirft bei
 nicht gestubbten APIs laut, statt still No-ops zu liefern. E2E bleibt mit eigener Config getrennt.
-**Konsequenzen:** 31 Dateien / 514 Tests, in ~2 s lauffähig. Neue Fork-Logik wird testbar
+**Konsequenzen:** 45 Dateien / 612 Tests, in ~2 s lauffähig. Neue Fork-Logik wird testbar
 zugeschnitten (reine Helfer statt DOM-in-IIFE), so wie `gsUtils.cleanUrlForDisplay()` für die
 URL-Anzeige. Konfliktfläche mit Upstream ist gering, weil nur `package.json` und neue Dateien
-betroffen sind. Offen: eine bekannte Numeric-0-Erwartung bleibt rot, bis die Upstream-Semantik
-entschieden ist.
+betroffen sind. Die frühere Numeric-0-Abweichung ist mit der aktuellen Upstream-Semantik
+geschlossen; die Suite ist vollständig grün.
 
 ## ADR-012 · Settings-Cache pro Kontext, parallele Reads statt Serialisierung
 

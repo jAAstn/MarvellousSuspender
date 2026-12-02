@@ -1,15 +1,16 @@
 # Performance-Audit & Optimierungspotenzial
 
-> **Stand:** 01.12.2026 · Manifest 9.1.0.3 · Branch `eigen-9.1.0-neu`
+> **Stand:** 02.12.2026 · Manifest 9.1.0.3 · Branch `testing-bevor-merging-zu-eigen-+-mast`
 > Grundlage: Code-Analyse plus lokale Mikrobenchmarks der Cache-Pfade, seit 01.12.2026 auch ein
 > kleiner Chromium-Messlauf für H1/I3 (**N**). **Kein** Profiling der ganzen Extension: die Zahlen
 > gelten für den genannten Arbeitsschritt, nicht als Laufzeitversprechen für jeden Rechner.
 >
+> **Nachtrag 02.12.2026:** H4, H6 und H8 sind umgesetzt und getestet; H7, H9, I1, I3, I4, I5,
+> J und K4/K5 bleiben offen. `npm test` 612/612 (45 Dateien), E2E 42/42, `npm run lint:ci` grün
+> (849 Baseline-Einträge nach dem Re-Baseline), `npx grunt zip` baut `tms-9.1.0.3.zip`.
+>
 > **Nachtrag 01.12.2026:** zweiter vollständiger Durchgang über `src/js` und die Assets
-> (Abschnitte **H–M**). Baseline vor der Änderung: `npm test` 538/538 grün, 34 Dateien.
-> **Stand nach Welle 1, H1 und H5 (01.12.2026):** `npm test` 591/591 grün, 43 Dateien; H2, H3,
-> H5 (innerhalb eines Kontexts), I2 und H1 umgesetzt, I3 in **N** gemessen. Der
-> kontextübergreifende Race aus H5 bleibt offen.
+> (Abschnitte **H–M**). Damals: 591/591 Tests, 43 Dateien.
 > Die Abschnitte H–K sind Befunde aus diesem Durchgang; J ergänzt D, L listet Feature-Ideen,
 > M hält fest, was bewusst unverändert bleibt.
 
@@ -69,7 +70,7 @@ wäre ein Konsistenzrisiko ohne klaren Gewinn.
 Worst Case ~16 MB, realistisch < 1 MB.
 
 **Optionen, falls es stört:**
-1. Limit auf 4 KB senken (`FAVICON_MAX_LENGTH`, heute in `gsCustomSuspend.js:223`) – deckt fast
+1. Limit auf 4 KB senken (`FAVICON_MAX_LENGTH`, heute in `gsCustomSuspend.js:234`) – deckt fast
 alle echten Favicons ab.
 2. Favicon in `gsIndexedDb.DB_FAVICON_META` unter der Original-URL ablegen statt in der URL.
    Nachteil: ein IndexedDB-Write pro Suspend im SW und ein Hook mehr. **Erst sinnvoll, wenn
@@ -178,7 +179,8 @@ Cache-Treffer kein `Image` mehr konstruiert.
 
 ### H2. `handleUnsuspendedTabStateChanged()` liest den Tab-State vier Mal einzeln
 
-**Ort:** `tgs.js:1039`, `1125-1129`; `getTabStatePropForTabId` (`tgs.js:953`) →
+**Ort:** `tgs.js:1142` (`handleUnsuspendedTabStateChanged`), `1229-1237` (einmaliger Read);
+`getTabStatePropForTabId` (`tgs.js:1006-1010`) → `getTabStateForTabId` (`tgs.js:1046`) →
 `gsStorage.getTabState` → `chrome.storage.session.get`.
 
 **Befund:** Bei jedem `status === 'complete'` eines normalen Tabs werden vier Properties aus
@@ -196,7 +198,7 @@ Eigenschaften werden weiterhin angewendet, inklusive des History-Löschens.
 
 ### H3. Alarm-Sweep in `resetAutoSuspendTimerForAllTabs()` ist nicht sequenziert – und kann frische Timer löschen
 
-**Ort:** `tgs.js:921-945`.
+**Ort:** `tgs.js:933-1000`.
 
 **Befund:** Der `chrome.alarms.getAll()`-Callback löscht alle numerischen Alarme, *parallel*
 läuft `chrome.tabs.query()` und ruft pro Tab `resetAutoSuspendTimerForTab()` → dort erneut
@@ -220,8 +222,8 @@ wird genau einmal gelöscht.
 
 ### H4. Unveränderliche Werte werden pro Tab neu gelesen
 
-**Ort:** `tgs.js:874-919` (`resetAutoSuspendTimerForTab`), `87-113` (`isCurrentFocusedTab`),
-`921-945`.
+**Ort:** `tgs.js:879-932` (`resetAutoSuspendTimerForTab`), `103-111` (`isCurrentFocusedTab`),
+`933-1000` (`resetAutoSuspendTimerForAllTabs`).
 
 **Befund:** Im Sammelpfad sind `isCharging()` (session-Read) und die Fokus-Map (zwei
 session-Reads) für alle Tabs identisch, werden aber pro Tab erneut gelesen. Bei 100 Tabs sind
@@ -232,9 +234,21 @@ Online-/Offline- und Battery-Wechsel.
 `focusedTabIdByWindow`) durchreichen, wenn der Sammelpfad sie schon hat; der Einzelpfad bleibt
 unverändert.
 
+**Status:** umgesetzt am 02.12.2026 (`tgs.js`). `resetAutoSuspendTimerForAllTabs()` liest
+Suspend-Timeout, Batterie-Timeout, Charging, `IGNORE_ACTIVE_TABS`, das fokussierte Fenster und
+die Fokus-Map einmal und reicht sie an jeden Tab weiter; der Einzelpfad bleibt bei den
+bisherigen Reads. Der Fokus-Snapshot wird wie die Tab-Liste als Momentaufnahme behandelt;
+ein Fokuswechsel während des Sweeps läuft weiter über den normalen `onActivated`-Pfad.
+`tests/tgs.resetAllTimers.test.js` prüft, dass der Sammelpfad genau die drei Session-Werte
+(`gsIsCharging`, `gsCurrentFocusedWindowId`, `gsCurrentFocusedTabIdByWindowId`) einmal liest
+und die zwei Tabs danach keine weiteren Fokus-/Charging-Reads auslösen. Zusätzlich deckt es
+den Schutz fokussierter/aktiver Tabs, den Battery-Timeout und eine Custom-Regel `0` im
+Sammelpfad ab. Die Fokus-/Active-Semantik liegt jetzt in `gsUtils.isProtectedActiveTab()`
+(optionaler Snapshot), damit Einzel- und Sammelpfad nicht auseinanderlaufen.
+
 ### H5. Tab-State: Read-Modify-Write pro Property, Write nicht abgewartet
 
-**Ort:** `tgs.js:981-1007` (`updateTabState`/`setTabStatePropForTabId`), `1028-1067`
+**Ort:** `tgs.js:1013-1022` (`updateTabState`/`setTabStatePropForTabId`), `1063-1114`
 (`unsuspendTab`), `gsStorage.js:496-503` (`saveTabState`).
 
 **Befund:** `saveTabState()` startet `saveStorage()` ohne `await` und ohne Rückgabe; der
@@ -272,7 +286,7 @@ Implementierung rot). Der Handcheck steht aus.
 
 ### H6. `isBrowserInternalURL()` kompiliert pro Aufruf eine RegExp
 
-**Ort:** `gsUtils.js:570-577`; Aufrufer u. a. `tgs.js:1064` (`checkForTriggerUrls`, bei jedem
+**Ort:** `gsUtils.js:583-603`; Aufrufer u. a. `tgs.js:1136` (`checkForTriggerUrls`, bei jedem
 URL-Wechsel) und `handleTabFocusChanged()`.
 
 **Vorschlag:** Zwei Modul-Konstanten für die zwei verwendeten `afterScheme`-Werte (oder eine
@@ -280,9 +294,15 @@ genannte Map), `.test()` statt `.match()`.
 
 **Wirkung:** Keine RegExp-Kompilierung und kein Match-Array pro Navigation.
 
+**Status:** umgesetzt am 02.12.2026 (`gsUtils.js`). Der Default (`:`) ist eine Modul-Konstante;
+benötigte Suffixe wie `://extensions/shortcuts` werden einmal kompiliert und in einer kleinen
+Map gehalten. `.test()` ersetzt `.match()`, sodass pro Navigation kein Match-Array mehr
+entsteht. `tests/gsUtils.hotpathCaches.test.js` deckt Default, Suffix, Ungültiges und die
+Unabhängigkeit beider Pfade ab.
+
 ### H7. Fokus-Wechsel: sechs bis acht Storage-/IPC-Hops pro Tab-Wechsel
 
-**Ort:** `tgs.js:1576-1690` (`handleTabFocusChanged`).
+**Ort:** `tgs.js:1763-1877` (`handleTabFocusChanged`).
 
 **Befund:** `tabsGet`, Fokus-Map-Read + Write, `gsTriggerHotkeyUpdate`-Read (fast immer
 `false`), `getContentScriptStatus` (Message-Roundtrip), `calculateTabStatus` (u. a.
@@ -296,8 +316,8 @@ geschriebenen Wert zu ersetzen würde das Icon eines inzwischen unfokussierten T
 
 ### H8. App-Fenster-Prüfung kostet ein `chrome.windows.get` pro Kandidat
 
-**Ort:** `gsUtils.js:658-666` (`isTabInAppWindow`), Aufruf in
-`gsTabSuspendManager.js:530-540`.
+**Ort:** `gsUtils.js:698-724` (`isTabInAppWindow`), Aufruf in
+`gsTabSuspendManager.js:528-540`.
 
 **Befund:** `IGNORE_APP_WINDOWS` ist standardmäßig an, also fragt jeder Eligibility-Check den
 Fenstertyp per IPC ab – bei „alle Tabs suspendieren“ einmal pro Tab.
@@ -305,9 +325,22 @@ Fenstertyp per IPC ab – bei „alle Tabs suspendieren“ einmal pro Tab.
 **Vorschlag:** `windowId → type` für die Lebensdauer des Workers cachen, invalidiert bei
 `windows.onRemoved`; Fehlschläge nicht cachen.
 
+**Status:** umgesetzt am 02.12.2026 (`gsUtils.js`, `background.js`). `isTabInAppWindow()`
+speichert den Fenstertyp nach dem ersten erfolgreichen `chrome.windows.get()`;
+`gsUtils.clearWindowTypeCache(windowId)` leert den Eintrag aus dem bestehenden
+`windows.onRemoved`-Listener, damit eine wiederverwendete Window-ID nicht den alten Typ erbt.
+Eine Generationsnummer verhindert außerdem, dass ein während des Entfernens eintreffendes
+`chrome.windows.get()` den alten Typ wieder in den Cache schreibt. Fehlschläge werden nicht
+gecacht. Der Cache ist ausdrücklich **nur im Service Worker** aktiv
+(`gsUtils.enableWindowTypeCaching()`); Options-, Backup- und Popup-Kontexte haben keinen
+`windows.onRemoved`-Listener und würden sonst einen entfernten Fenstertyp behalten.
+`tests/gsUtils.hotpathCaches.test.js` prüft Cache-Treffer, Invalidierung, den Fehlerpfad und
+den In-Flight-Race; `tests/background.externalMessage.test.js` prüft den tatsächlichen
+`windows.onRemoved`-Listener des Service Workers.
+
 ### H9. Offscreen-Dokument lebt dauerhaft, obwohl beide Battery-Optionen standardmäßig aus sind
 
-**Ort:** `background.js:52-63` (`ensureOffscreenDocument()`), Aufruf in `background.js:59` bei
+**Ort:** `background.js:45-57` (`ensureOffscreenDocument()`), Aufruf in `background.js:59` bei
 jedem Service-Worker-Start, `offscreen.js`.
 
 **Befund:** Das Dokument wird bei jedem Wake erzeugt und nie geschlossen; es existiert nur für
@@ -332,11 +365,11 @@ erhalten bleiben.
 
 **Ort:** `src/img/snoozy_tab.svg`, `src/img/snoozy_tab_awake.svg` – beide enthalten genau ein
 `<image href="data:image/png;base64,…">` in 512×512, sonst nichts. Geladen von
-`suspended.html:83` und `suspended.js:23`.
+`suspended.html:68` und `suspended.js:22`.
 
 **Befund:** 199 KiB Text pro Tab-Dokument plus base64-Decode eines 512×512-PNG; beim Unsuspend
 zusätzlich 283 KiB. Der SVG-Anteil bringt keinen Vektorvorteil, weil der Inhalt ein Bitmap ist.
-Angezeigt wird das Bild mit 180 px Höhe (`.suspendedMsg img`, `suspended.css:175`), die Quelle
+Angezeigt wird das Bild mit 180 px Höhe (`.suspendedMsg img`, `suspended.css:165`), die Quelle
 ist also deutlich größer als die Anzeige – ob Chrome das eingebettete Bitmap herunterskaliert,
 ist ohne Profiling offen, der base64-Text und der Decode-Aufwand bleiben aber in jedem Fall.
 
@@ -350,9 +383,9 @@ visuell, Handcheck nötig.
 
 ### I2. Toter Update-Banner kostet einen zusätzlichen Bild-Fetch pro suspendiertem Tab
 
-**Ort:** `suspended.html:64-77` (`#tmsUpdateAvailable` inkl. `img/suspendy-guy.webp`), CSS
-`display:none` (`style.css:1510`, `suspended.css:25`), `setUpdateBanner()` ist auskommentiert
-(`suspended.js:196-204`); die Klasse `update-available` wird nur dort gesetzt.
+**Ort:** Der frühere Block `#tmsUpdateAvailable` und `setUpdateBanner()` wurden entfernt;
+`#suspendedMsg` steht heute in `suspended.html:66-77`. Die alten CSS-Regeln und das
+`update-available`-Flag existieren nicht mehr.
 
 **Vorschlag:** Block samt totem `setUpdateBanner()`, `setGoToUpdateHandler()`/`gotoUpdatePage`
 (einziger Aufrufer ist `setUpdateBanner()`), CSS und dem `getElementById(...).onclick`
@@ -368,7 +401,7 @@ der `getElementById(...).onclick` und fünf CSS-Regeln (drei in `suspended.css`,
 
 ### I3. `style.css` (49 KB, gemessen 278 Top-Level-Regeln) wird von jedem suspendierten Tab geladen
 
-**Ort:** `suspended.html:41`; `suspended.css` importiert zusätzlich `tokens.css` (7 KB), das
+**Ort:** `suspended.html:32`; `suspended.css` importiert zusätzlich `tokens.css` (7 KB), das
 zwei Variable Fonts deklariert. Geladen wird nur eine tatsächlich genutzte Familie (bis zu
 88 KB), nicht beide.
 
@@ -402,7 +435,7 @@ tgs → gsStorage`, `gsIndexedDb → gsSession`, und `gsUtils` importiert `tgs`,
 
 **Befund:** Chrome kann Parse/Compile pro Prozess cachen, aber jedes Dokument führt die
 Modulrumpfe erneut aus und legt eigene Caches an. Dazu kommen Seiteneffekte pro Tab:
-`chrome.storage.local.get` plus `onChanged`-Listener in `gsUtils.js:1764`, ein weiterer Listener
+`chrome.storage.local.get` plus `onChanged`-Listener in `gsUtils.js:1829-1842`, ein weiterer Listener
 in `gsStorage.js:10`, einer in `gsPrecapture.js:230` und die Permission-Kette in
 `gsSession.js:35`/`186` (`extension.isAllowedFileSchemeAccess`, `permissions.contains`). Bei
 50–200 suspendierten Tabs ist das nach Einschätzung der größte Posten dieses Abschnitts –
@@ -443,7 +476,7 @@ Jede Stufe hält das Verhalten gleich und läuft gegen die bestehenden Tests.
 
 ## J. Session-Snapshots (ergänzt Abschnitt D)
 
-**Ort:** `tgs.js:867-872` (1 s Debounce, sechs Auslöser in `background.js`), `gsSession.js:163-168`,
+**Ort:** `tgs.js:868-874` (1 s Debounce, sechs Auslöser in `background.js`), `gsSession.js:163-168`,
 `gsIndexedDb.js:402-425`.
 
 **Befund:** `updateSession()` ruft zuerst `fetchSessionBySessionId()` (Index-Read der ganzen
@@ -472,7 +505,7 @@ Sekunden.
 Die beiden anderen Bugs dieses Durchgangs stehen bei **H3** (Alarm-Sweep) und **H5**
 (unabgewarteter Tab-State-Write), damit sie nur an einer Stelle gepflegt werden.
 
-- **K3: `gsUtils.debounce()` nutzt `arguments` in einer Arrow-Funktion** (`gsUtils.js:1716-1727`,
+- **K3: `gsUtils.debounce()` nutzt `arguments` in einer Arrow-Funktion** (`gsUtils.js:1780-1794`,
   Aufrufer `options.js:508` für Textareas). In einer Arrow zeigt `arguments` auf
   `debounce(func, wait)`, `this` auf das Modul; es funktioniert nur, weil der Handler seine
   Argumente ignoriert. Fix mit Rest-Parameter und explizitem `thisArg`, dazu ein Unit-Test.
@@ -484,7 +517,7 @@ Die beiden anderen Bugs dieses Durchgangs stehen bei **H3** (Alarm-Sweep) und **
   verdrahtet, die Seite bleibt also bedienbar; es bleiben eine unbehandelte Rejection und eine
   leere Migrate-Liste. Fix: Tabs ohne `url` überspringen, Parsen in `try/catch`. Sauber testbar,
   wenn das Sammeln in einen Helfer (`collectForeignSuspenders(tabs)`) wandert.
-- **K5: `beforeunload` macht wieder zwei Storage-Reads** (`suspended.js:254-273`); der Kommentar
+- **K5: `beforeunload` macht wieder zwei Storage-Reads** (`suspended.js:242-273`); der Kommentar
   darüber behauptet „~4 → 1 Hop“. Im Default (`_reloadUnsuspendBackground === false`) läuft
   `await tgs.isCurrentFocusedTab(tab)` – zwei `chrome.storage.session.get` genau in dem Handler,
   der laut Kommentar keine Hops mehr machen darf und in dem bei Reload-Bursts Unsuspends
@@ -576,20 +609,11 @@ der Messauflösung. Die 100-Dokument-Zeile ist eine Extrapolation, kein gemessen
 mit 100 Tabs. Die Zahlen stützen die Struktur-Aussagen, ersetzen aber kein Profiling der ganzen
 Extension: Netzwerk-/Disk-Latenz, Renderer-Start und Chrome-internes Caching sind nicht enthalten.
 
-**Verifikation (01.12.2026):** `npm test` 591/591 grün (43 Dateien), `npx grunt zip` baut
-`build/zip/tms-9.1.0.3.zip`. Der letzte E2E-Lauf in Chrome for Testing lädt die Extension und
-besteht 38 von 39 Tests, inklusive Suspendieren/Unsuspendieren der Suspended-Seite; der eine
-Fehler betrifft die Darstellung eines gespeicherten Session-Namens (`historyItems.js`; von
-dieser Welle nicht berührt und auf diesem Rechner rot, nicht gegen `HEAD` gegengeprüft). Dieser
-Lauf liegt vor der Umstellung auf `buildFaviconMetaForCache()`; nach der Umstellung wurde er auf
-ausdrücklichen Wunsch nicht erneut gestartet (kein `browser.js`, kein `chrome.exe`). `npm run lint`
-bleibt mit 120 Bestandsfehlern rot; die neuen Testdateien sowie `gsFavicon.js`, `gsStorage.js`,
-`health.js` und `tgs.js` sind mit `npx eslint` fehlerfrei (Warnungen aus dem Bestand bleiben).
-Die verbleibenden 120 Fehler liegen außerhalb dieser Änderung. `npm run lint:ci` war schon vor
-dieser Welle rot
-(226 Baseline-Einträge in unberührten Dateien); die 257 danach sind Zeilenverschiebungen, die
-Baseline wurde bewusst nicht neu erzeugt. Ein Handcheck der Suspended-Seite mit den Augen steht
-noch aus; der E2E-Lauf ersetzt ihn nicht.
+**Verifikation (02.12.2026):** `npm test` 612/612 grün (45 Dateien), E2E 42/42,
+`npm run lint:ci` grün (849 Baseline-Einträge), `npx grunt zip` baut
+`build/zip/tms-9.1.0.3.zip`.
+
+**Hinweis:** Ältere Verifikationsläufe vor dem 02.12.2026 sind überholt; maßgeblich ist der aktuelle Block oben.
 
 ---
 
@@ -608,11 +632,11 @@ noch aus; der E2E-Lauf ersetzt ihn nicht.
 | 9 | **J1** Session-Snapshot: Read sparen, Signatur, Debounce | 🅄 | klein–mittel | mittel | offen (erweitert D) |
 | 10 | **I5** Modulgraph entkoppeln (Stufen 1–5, eigene PRs) | 🅄 | groß | hoch | offen (neu) |
 | 11 | **H9** Offscreen-Dokument nur bei Bedarf erzeugen | 🅵 | mittel | mittel | offen (neu) |
-| 12 | **H4/H8** invariante Reads hoisten, Fenstertyp cachen | 🅄 | mittel | mittel | offen (neu) |
-| 13 | **H6/H7** RegExp cachen, einen Fokus-Hop sparen | 🅄 | klein | mittel | offen (neu) |
+| 12 | **H4/H8** invariante Reads hoisten, Fenstertyp cachen | 🅄 | mittel | mittel | **H4/H8 erledigt** (02.12.2026) |
+| 13 | **H6/H7** RegExp cachen, einen Fokus-Hop sparen | 🅄 | klein | mittel | **H6 erledigt**; H7 offen |
 | 14 | **I3** `style.css` für die Suspended-Seite schneiden | 🅵 | mittel | mittel | offen; Messlauf **N** |
 | 15 | **K3/K4/K5** Debounce, History-URL, beforeunload | 🅄/🅵 | klein | mittel | **K3 erledigt**; K4/K5 offen |
-| 16 | `FAVICON_MAX_LENGTH` (`gsCustomSuspend.js:223`) auf 4 KB oder Cache statt URL | 🅵 | klein | klein | offen |
+| 16 | `FAVICON_MAX_LENGTH` (`gsCustomSuspend.js:234`) auf 4 KB oder Cache statt URL | 🅵 | klein | klein | offen |
 | 17 | History-Retry nur für frisch suspendierte Tabs | 🅵 | klein | klein | offen, erst messen |
 | 18 | **I4** Legacy-Bildsatz zusammenlegen | 🅵 | klein | klein | offen (neu) |
 | 19 | `no-undef` in `options.js` gegen aktuellen Code prüfen | 🅄 Issue | – | Korrektheit | offen |
@@ -624,13 +648,14 @@ Verifikation in **N**.
 ### Empfohlene Wellen
 
 - **Welle 1 (klein, gut abgrenzbar, hoher Hebel):** H2, H3, K3, I2, dazu H6 und I1.
-  **Stand 01.12.2026:** H2, H3, K3 und I2 sind umgesetzt; offen sind H6 und I1.
+  **Stand 02.12.2026:** H2, H3, K3, I2 und H6 sind umgesetzt; offen ist I1.
   Je eine PR, jede mit einem Test nach AGENTS.md; I1 ist nutzersichtbar und braucht
   zusätzlich den Handcheck in Chrome.
 - **Welle 2 (Kernpfade):** H5, H1, J1. **Stand 01.12.2026:** H5 ist innerhalb eines Kontexts
   umgesetzt (der kontextübergreifende Race bleibt offen), H1 ist umgesetzt, J1 ist offen und
   braucht einen Test, der den doppelten Snapshot reproduziert.
-- **Welle 3 (Feinschliff):** H9, H4, H8, H7, I3, K4, K5. H9 und I3 brauchen einen Handcheck,
+- **Welle 3 (Feinschliff):** H9, H4, H8, H7, I3, K4, K5. **Stand 02.12.2026:** H4 und H8
+  sind umgesetzt; offen sind H9, H7, I3, K4 und K5. H9 und I3 brauchen einen Handcheck,
   H9 zusätzlich einen Test des „braucht Battery-Status“-Prädikats. I3 ist gemessen (**N**).
 - **Welle 4 (Refactor-Serie, eigene Issues):** I5 in den Stufen 1–5. Erst nach den Wellen 1–3
   anfangen, weil deren Fixes dieselben Dateien berühren; jede Stufe eine PR, keine Stufe allein

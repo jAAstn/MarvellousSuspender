@@ -1,6 +1,6 @@
 # Testen (Fork)
 
-Stand 09.11.2026 · Manifest 9.1.0.2. Die Extension hat eine echte Unit-Suite (Vitest), dazu
+Stand 02.12.2026 · Manifest 9.1.0.3. Die Extension hat eine echte Unit-Suite (Vitest), dazu
 Lint-Gate, Build, einen echten Chrome-for-Testing-E2E-Lauf und eine manuelle Browser-Checkliste
 für alles, was nur im Browser sichtbar ist.
 
@@ -14,11 +14,9 @@ npx vitest run tests/gsUtils.cleanUrl.test.js   # eine Datei
 - Konfiguration: `vitest.config.mjs`, `environment: 'node'`, Setup `tests/setup/chrome-stub.js`.
 - Der Stub ist die **einzige** `chrome.*`-Attrappe. Er implementiert bewusst nur, was die Module
   beim Laden und in den Tests anfassen; ein nicht gestubbter Aufruf soll laut scheitern.
-- Aktueller Stand: **31 Dateien, 514 Tests; 513 grün, 1 rot.**
-  Die rote Stelle ist bekannt und dokumentiert:
-  `tests/gsTabSuspendManager.eligibility.test.js` – eine numerische `0` als `SUSPEND_TIME`
-  soll laut Test **nicht** als „Never“ gelten. Das ist die Upstream-Oddity, keine Regression
-  dieses Branches; der Test wird nicht durch eine Verhaltensänderung „passend“ gemacht.
+- Aktueller Stand: **45 Dateien, 612 Tests, alle grün.** Die frühere Numeric-0-Abweichung
+  in `gsTabSuspendManager.eligibility.test.js` ist mit der aktuellen Upstream-Semantik
+  geschlossen; es bleibt keine bekannte rote Erwartung.
 
 E2E liegt getrennt und braucht einen anderen Lauf:
 
@@ -26,8 +24,9 @@ E2E liegt getrennt und braucht einen anderen Lauf:
 CHROME_BIN=<Chrome-for-Testing>/chrome TMS_E2E_ZIP=<zip> npm run test:e2e
 ```
 
-- Letzter Lauf: **39/39 grün** mit Chrome for Testing 157 gegen das gebaute Zip: Laden der
-  Extension, Service Worker, Suspendieren/Unsuspendieren, Popup und die Security-Fälle.
+- Letzter Lauf: **42/42 grün** mit Chrome for Testing 157 gegen das gebaute Zip: Laden der
+  Extension, Service Worker, Suspendieren/Unsuspendieren inklusive Reload-Pfad und
+  Platzhalter-History, Popup und die Security-Fälle.
 - `tests/e2e/lib/browser.js` sucht Chrome for Testing; branded Chrome ignoriert `--load-extension`.
   Auf Windows den Pfad zu `chrome.exe` setzen und `TMS_E2E_ZIP` verwenden, damit der Test nicht
   selbst `npx` aufrufen muss.
@@ -39,10 +38,11 @@ npm run lint:ci          # Gate: nur Verstöße, die nicht in lint-baseline.json
 npm run lint:baseline    # Baseline neu schreiben – nur bewusst, nach Fix-Runde/Regeländerung
 ```
 
-- `lint-baseline.json` friert **857** Bestandsverstöße als `file:line:rule` ein (neu erzeugt am
-  09.11.2026).
-- Aktueller Stand: `npm run lint` → **128 Errors, 756 Warnungen** (884 Probleme), alles
+- `lint-baseline.json` friert **849** Bestandsverstöße als `file:line:rule` ein (neu erzeugt am
+  02.12.2026).
+- Aktueller Stand: `npm run lint` → **119 Errors, 757 Warnungen** (876 Probleme), alles
   vorbestehender Upstream-Backlog. `npm run lint:ci` ist **grün** (0 neue Verstöße).
+  `tests/e2e/.tools/` (lokales Chrome for Testing) ist vom Lint-Lauf ausgenommen.
   Der rohe `lint`-Lauf bleibt rot, bis der Backlog abgebaut ist.
 - Für die eigene Änderung reicht der Einzelaufruf; „0 Fehler auf den neu hinzugefügten Zeilen“
   ist das Kriterium, nicht „`npm run lint` ist grün“ (das ist es im Branch nicht):
@@ -54,7 +54,7 @@ npx eslint src/js/gsUtils.js src/js/suspended.js tests/gsUtils.cleanUrl.test.js
 ## 3. Build
 
 ```sh
-npx grunt zip            # -> build/zip/tms-9.1.0.2.zip
+npx grunt zip            # -> build/zip/tms-9.1.0.3.zip
 ```
 
 Prüft gleichzeitig, dass die Grunt-Kopie alle Dateien findet und die String-Replaces laufen.
@@ -66,7 +66,7 @@ Braucht für den CRX-Teil `key.pem`; für `zip` genügt das Standard-Setup.
 npm run check-locales
 ```
 
-Erwartung: die 11 Fork-Keys fehlen in den 15 nicht gepflegten Locales (15 `locale(s) need attention`).
+Erwartung: die 11 Fork-Keys fehlen in den 16 nicht gepflegten Locales (16 `locale(s) need attention`).
 Alles andere wäre neu.
 Nur `src/_locales/en/messages.json` wird von Beiträgen gepflegt; `de` ist die zweite
 Handpflege-Sprache des Forks. Andere Locales kommen über Crowdin.

@@ -1,14 +1,14 @@
 # Katalog der persönlichen Änderungen
 
-> **Stand:** 09.11.2026 · Basis: `upstream/master` (Commit `e71b4ba9`, v9.1.0), Manifest **9.1.0.2**
-> · Branch `eigen-9.1.0-neu`
+> **Stand:** 02.12.2026 · Basis: `upstream/master` (Commit `adebe431`, v9.1.0), Manifest **9.1.0.3**
+> · Branch `testing-bevor-merging-zu-eigen-+-mast`
 > **Prinzip:** Alle Fork-Logik lebt in **einem** eigenen Modul `src/js/gsCustomSuspend.js`.
 > Upstream-Dateien enthalten nur minimale Hooks, jede Zeile ist mit `// [FORK]` (JS/CSS)
 > bzw. `<!-- [FORK] -->` (HTML) markiert.
 > `grep -rn "\[FORK\]" src` listet **alle** Berührungspunkte → Pflicht-Check nach jedem Upstream-Merge
 > (siehe [UPSTREAM_UPDATE.md](UPSTREAM_UPDATE.md)).
 
-## Übersicht der Hooks (37 Vorkommen außerhalb des Moduls, 39 Vorkommen gesamt)
+## Übersicht der Hooks (40 Vorkommen außerhalb des Moduls, 42 Vorkommen gesamt)
 
 | Datei | Anzahl | Was |
 |---|---|---|
@@ -23,11 +23,12 @@
 | `src/js/history.js` | 2 | Import, `knownExtensions[ZeroRAM]` |
 | `src/js/historyUtils.js` | 2 | Import, ZeroRAM-Konvertierung in `migrateTabs()` |
 | `src/options.html` | 2 | Textarea-Block, Gruppen-Picker-Block |
+| `src/js/health.js` | 3 | Import, `shouldIgnoreDiscardedGroupedTabs()`-Aufruf, Scan-Flag |
 | `src/js/gsTabDiscardManager.js` | 1 | `favIconUrl` durchreichen |
 | `src/js/gsSession.js` | 1 | `favIconUrl` durchreichen |
 | `src/css/style.css` | 1 | `.tabGroupPicker` |
 | `src/css/popup.css` | 1 | `.statusTimeDetail` |
-| `src/js/gsCustomSuspend.js` | 2 | im Modul selbst (nicht Teil der 40) |
+| `src/js/gsCustomSuspend.js` | 2 | im Modul selbst (nicht Teil der 40 außerhalb) |
 | `src/_locales/en/messages.json` | 11 Keys | (nicht markiert – JSON erlaubt keine Kommentare) |
 | `src/_locales/de/messages.json` | 11 Keys | dito |
 | `.gitignore` | 1 | `!/docs` – Upstream ignoriert `/docs`, der Fork versioniert es (Zeile am Dateiende) |
@@ -89,14 +90,17 @@ praktisch also kein Unterschied.
 **Beschreibung:** Unter dem normalen Status des aktiven Tabs erscheint eine zweite, kleinere Zeile:
 `Will suspend after X min` / `… X h`, bei Custom-Regel zusätzlich ` (custom)`.
 Nur bei Status `NORMAL`/`ACTIVE` (= ein Timer kann überhaupt laufen). Für suspended/whitelisted/
-never/special Tabs bleibt die Zeile leer.
+special Tabs bleibt die Zeile leer.
 
-**Hinweis:** Bei einer Custom-Regel `0` liefert `calculateTabStatus()` `STATUS_NEVER`, das Popup zeigt dann
-den Upstream-Text „Automatic tab suspension disabled“ – ohne `(custom)`-Hinweis. Akzeptiert (siehe Roadmap).
+Eine Custom-Regel `0` liefert `STATUS_NEVER`; dort hängt das Popup den bestehenden Suffix
+` (custom)` direkt an „Automatic tab suspension disabled.“ an. So ist sichtbar, dass nicht die
+globale Einstellung, sondern eine URL-Regel das Suspendieren verhindert. Ein globales „Never“
+bleibt ohne Suffix.
 
 **Dateien:** `popup.js` (`getSuspendTimeDetail(status)`), `popup.css` (`#statusDetail .statusTimeDetail`),
-`_locales/{en,de}` (`js_popup_suspend_time_minutes|hours|custom`). Der Detailtext wird per
-`textContent` in ein eigenes `<span class="statusTimeDetail">` geschrieben.
+`gsCustomSuspend.isCustomNever()`, `_locales/{en,de}`
+(`js_popup_suspend_time_minutes|hours|custom`). Der Detailtext wird per `textContent` bzw.
+`append()` als Text geschrieben, nie als HTML.
 
 ---
 
@@ -183,8 +187,11 @@ ist laut Upstream-CHANGELOG ab **Chrome 150** nativ gefixt.
 und überspringt dann den Chrome/Edge-Pfad (`tabGroupsDiscarded`). Der Brave-Pfad (`chrome://newtab/`)
 bleibt unberührt.
 
-**Aktueller Stand (09.11.2026):** Der Fork-Hook ist beim Neuaufbau auf 9.1.0 entfallen; Upstream #551
-deckt den Fall inzwischen selbst ab. Der Abschnitt bleibt als Historie.
+**Aktueller Stand (02.12.2026):** Der Fork-Hook ist wieder aktiv (`health.js`, drei `[FORK]`-Stellen):
+`shouldIgnoreDiscardedGroupedTabs()` wird einmal pro Scan gelesen und überspringt den
+Chrome/Edge-Pfad für bewusst discardete Gruppen-Tabs. Upstream #551 deckt den Brave-/Newtab-Fall
+ab, ersetzt aber diesen Discard-Fall nicht. Beim nächsten Merge prüfen, ob Upstream ihn inzwischen
+selbst löst.
 
 ---
 
@@ -214,7 +221,7 @@ Neu-Armierung und Incognito-Schutz sind damit identisch.
 ## 9. i18n
 
 Nur `en` (Default-Locale, Chrome-Fallback) und `de` gepflegt. `npm run check-locales` meldet deshalb
-die 11 Keys in 17 weiteren Locales als `missing` – **bekannt und akzeptiert**. Die Keys:
+die 11 Keys in 16 weiteren Locales als `missing` – **bekannt und akzeptiert**. Die Keys:
 
 ```
 html_options_always_suspend_custom_times_title
@@ -348,12 +355,13 @@ Seit dem 27./28.10.2026 gibt es eine echte Suite statt Nur-Smoke-Test:
 - `vitest.config.mjs`: `environment: 'node'`, `tests/**/*.test.js`, Setup
   `tests/setup/chrome-stub.js`. Der Stub implementiert nur die APIs, die die Module beim Laden
   und in den Tests wirklich anfassen; alles andere bleibt absichtlich `undefined`.
-- **31 Dateien, 514 Tests** (513 grün), Schwerpunkt: Suspended-URL-Format, Whitelist-/Listen-Caches,
-  Queue, Session-Restore, Suspension-Eligibility, Kontextmenü, Storage-Optionen.
-- **Bekannte Altlast:** `gsTabSuspendManager.eligibility.test.js` erwartet, dass eine numerische
-  `0` als `SUSPEND_TIME` **nicht** als „Never“ gilt (Upstream-Oddity). Der Test ist rot; die
-  Abweichung ist dokumentiert und bewusst nicht durch eine Verhaltensänderung „grün“ gemacht.
-- E2E liegt getrennt in `tests/e2e/` (`npm run test:e2e`), nicht Teil von `npm test`.
+- **45 Dateien, 612 Tests, alle grün**, Schwerpunkt: Suspended-URL-Format, Whitelist-/Listen-Caches,
+  Queue, Session-Restore, Suspension-Eligibility, Kontextmenü, Storage-Optionen, Hot-Path-Caches.
+- **E2E:** `tests/e2e/` (`npm run test:e2e`), 42 Tests in Chrome for Testing 157, nicht Teil
+  von `npm test`; zuletzt 42/42 grün inklusive Reload-Unsuspend, Platzhalter-History und
+  Custom-0-Popup.
+- **Lint:** `npm run lint:ci` grün mit 849 Baseline-Einträgen; der rohe `npm run lint` bleibt
+  mit 119 Errors/757 Warnungen als Upstream-Backlog rot.
 
 ---
 

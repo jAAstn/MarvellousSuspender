@@ -1,42 +1,62 @@
 # Roadmap (Fork)
 
 Priorität: 🔴 bald · 🟡 sinnvoll · 🟢 nice-to-have · ⚪ Idee
-Stand 09.11.2026 · Manifest 9.1.0.2 · Branch `eigen-9.1.0-neu`
+Stand 02.12.2026 · Manifest 9.1.0.3 · Branch `testing-bevor-merging-zu-eigen-+-mast`
 
 ## Offen aus dem aktuellen Stand
 
+- 🔴 **Fehlenden Upstream-Commit einmergen:** `upstream/master` steht auf `adebe431`
+  (12.11.2026); der Arbeitsbranch ist 133 Commits voraus, aber einen Upstream-Commit dahinter.
+  Vor dem nächsten Release den Merge nach [UPSTREAM_UPDATE.md](UPSTREAM_UPDATE.md) fahren.
 - 🟡 **Manueller Handtest im Unpacked-Profil** nach [TESTING.md](TESTING.md) für die UI-Punkte,
-  die der E2E-Lauf nicht abdeckt (Custom-Times, Favicon, ZeroRAM, Kontextmenü).
+  die der E2E-Lauf nicht abdeckt (Custom-Times, Favicon, ZeroRAM, Kontextmenü, H9/I3 sobald
+  umgesetzt).
 - 🟡 **`externally_connectable` im Manifest festlegen**: `onMessageExternal` akzeptiert aktuell
   Messages von jeder anderen Extension. Entweder gewünschte Sender-IDs whitelisten oder den
   Listener entfernen, falls keine externe Nutzung geplant ist.
 - 🟡 **„Test list“-Button für Custom-Times** analog zu Whitelist/Always-Suspend
   (`testWhitelistBtn`-Pattern in `options.js`): zeigt, welche offenen Tabs von welcher Regel mit
   welchen Minuten getroffen werden. Rein additiv.
-- 🟡 **Popup bei Custom-Regel `0`**: aktuell Upstream-Text „Automatic tab suspension disabled“
-  ohne `(custom)`-Hinweis. Option: eigener Status-Text oder Suffix auch im NEVER-Zweig.
+- 🟡 **Performance-Audit-Welle 3 fortsetzen**: H7 (Hotkey-Trigger), H9 (Offscreen-Dokument nur
+  bei Bedarf), I1 (Snoozy-Bilder), I3 (`style.css` für die Suspended-Seite schneiden),
+  J1 (Session-Snapshots), K4/K5. Details und Messungen: [performance-audit.md](performance-audit.md).
+- 🟢 **I5-Modulgraph entkoppeln** (Stufen 1–5, eigene PRs): größter Hebel bei vielen
+  suspendierten Tabs, aber erst nach den kleineren Hot-Path-Fixes.
 
 ## Erledigt
 
+- ✅ **QoL: Popup markiert eine Custom-Regel `0`** – „Automatic tab suspension disabled.“
+  bekommt den bestehenden `(custom)`-Suffix, wenn eine URL-Regel (nicht die globale
+  Einstellung) das Suspendieren verhindert (02.12.2026, `gsCustomSuspend.isCustomNever()`,
+  `tests/gsCustomSuspend.popupDetail.test.js`).
+- ✅ **History-Cleanup beim Unsuspend** – der Original-Visit wird beim Suspend im Tab-State
+  festgehalten und nach `chrome.tabs.update` gezielt gelöscht; der Platzhalter-Visit bleibt
+  ebenfalls draußen. E2E prüft Suspend → Reload → Unsuspend und die Existenz des
+  Platzhalter-Eintrags vor dem Cleanup (02.12.2026, `c68a8110`/`1f28386a`).
+- ✅ **Performance-Welle H4/H6/H8** – Timer-Sweep liest Charging, Fokus und aktive-Schutz-Option
+  einmal statt pro Tab; Browser-URL-Regex wird gecacht; App-Fenster-Typ wird pro Fenster
+  gecacht und bei `windows.onRemoved` invalidiert (02.12.2026).
+- ✅ **Performance-Welle H1/H2/H3/H5(a)/K3** – Fingerprint-Cache, ein Tab-State-Read,
+  sequenzierter Alarm-Sweep, gebatchte/awaited Tab-State-Writes und korrigierter `debounce()`
+  (01.12.2026).
 - ✅ **`innerHTML`-Datenpfade geschlossen** – `setUrl`, `sessionTitle`, `setTitle`, `setReason`
   und `createEl` schreiben Text; Bewertung und Restfälle in
-  [ISSUE-innerhtml.md](ISSUE-innerhtml.md) (28.10.2026).
-- ✅ **Unit-Tests** – Vitest-Suite mit 31 Dateien/514 Tests (20.11.2026); eine bekannte Numeric-0-Erwartung bleibt rot, siehe [TESTING.md](TESTING.md).
-- ✅ **CI + Lint-Baseline** – Workflow mit `lint:ci`-Gate; Baseline am 09.11.2026 auf 857
-  Einträge neu erzeugt (der rohe `npm run lint` bleibt mit Upstream-Backlog rot).
+  [ISSUE-innerhtml.md](ISSUE-innerhtml.md).
+- ✅ **Unit-Tests** – Vitest-Suite mit **45 Dateien/612 Tests, alle grün** (02.12.2026); die
+  frühere Numeric-0-Erwartung ist geschlossen.
+- ✅ **E2E-Suite** – **42/42** in Chrome for Testing 157, inklusive Reload-Unsuspend,
+  Platzhalter-History, Scroll-Restore, `autoDiscardable`, Popup und Security-Fällen.
+- ✅ **CI + Lint-Baseline** – `npm run lint:ci` grün; Baseline am 02.12.2026 auf **849**
+  Einträge aktualisiert, `tests/e2e/.tools` ausgenommen. Der rohe `npm run lint` bleibt mit
+  **119 Errors/757 Warnungen** als Upstream-Backlog rot.
 - ✅ **Promise-Executoren** – alle 12 `new Promise(async …)`-Stellen eliminiert (19.09.2026).
-- ✅ **Performance-Pass** – Settings-Cache, parallele Reads, Listen-/Regex-Caches,
-  Hash-Parsing, SnapDOM-Sampling (28.10.2026, Commit `1cd52c41`).
 - ✅ **Tab-Strip-Kontextmenü** – wieder aktiv, Chrome-<150-Guard per `try/catch`
-  (28.10.2026, `f95d6b11`); die frühere Probe-Memoisierung ist damit gegenstandslos.
-- ✅ **Branch-Situation** – `eigen-9.1.0-neu` ist der aktive Branch, neu auf `upstream/master`
-  (`e71b4ba9`); `backup/vor-neuaufbau-9.1.0.2` sichert den alten Stand.
-- ✅ **CHANGELOG-Konflikt** – Marker aufgelöst, Duplikate entfernt, Perf/Context-Menü ergänzt
-  (28.10.2026, `f6434a7f`).
-- ✅ **Neuaufbau auf Upstream 9.1.0** – alter Merge verworfen, `eigen-9.1.0-neu` von
-  `upstream/master` (`e71b4ba9`) aufgebaut, Fork-Patch 3-Wege angewendet (09.11.2026).
-- ✅ **Echter Browser-Ladetest** – Chrome for Testing 157, E2E 39/39 grün (09.11.2026).
-- ✅ **Tab-Health-Hook** – beim Neuaufbau entfallen; Upstream #551 deckt den Fall ab.
+  (28.10.2026, `f95d6b11`).
+- ✅ **Branch-Situation** – `testing-bevor-merging-zu-eigen-+-mast` ist der aktive Branch;
+  `eigen-9.1.0-neu` bleibt als Referenz. Ältere Arbeitsstände existieren nur noch in der
+  Git-Historie, nicht mehr als lokale Branches.
+- ✅ **Neuaufbau auf Upstream 9.1.0** – alter Merge verworfen, Branch von `upstream/master`
+  aufgebaut, Fork-Patch 3-Wege angewendet (09.11.2026).
 
 ## Ideen für weitere Fork-Features
 
@@ -53,21 +73,22 @@ Stand 09.11.2026 · Manifest 9.1.0.2 · Branch `eigen-9.1.0-neu`
 
 ## Upstream beobachten
 
-- `upstream/master` trägt v9.1.0 (`e71b4ba9`); der Release-Tag ist `f12709e2`.
-  Vor jedem Merge prüfen, welche Linie den gewünschten Stand trägt.
+- `upstream/master` trägt v9.1.0 (`adebe431`, 12.11.2026); der Arbeitsbranch ist einen Commit
+  dahinter. Vor jedem Merge prüfen, welche Linie den gewünschten Stand trägt.
 - Upstream-`[Unreleased]`-Block lesen – neue Options-Keys oder ein Umbau von
   `calculateTabStatus()` sind die wahrscheinlichsten Konfliktquellen.
 - Sollte Upstream die Executor-Stellen (Katalog §12) selbst anfassen: deren Version gewinnen
   (semantisch identisch erwartet) – Details ADR-010.
-- Upstream #551 (Tab Health) ist gemergt und der Fork-Hook ist beim Neuaufbau entfallen.
+- Upstream #551 (Tab Health) ist gemergt; der Fork-Hook `shouldIgnoreDiscardedGroupedTabs()`
+  bleibt für den Discard-Fall aktiv (drei `[FORK]`-Stellen in `health.js`) und ist beim Merge zu prüfen.
 
 ## Lint & CI-Pflege
 
-- 🟢 **Lint-Backlog abbauen** (857 eingefrorene Verstöße): die Warnungen sind großteils `--fix`-bar;
-  nach jeder Fix-Runde die Baseline per `npm run lint:baseline` schrumpfen lassen.
+- 🟢 **Lint-Backlog abbauen** (849 eingefrorene Verstöße): die Warnungen sind großteils
+  `--fix`-bar; nach jeder Fix-Runde die Baseline per `npm run lint:baseline` schrumpfen lassen.
 - 🟢 **`no-floating-promises` / `no-misused-promises` reaktivieren**: in `eslint.config.mjs` als
   TODO markiert; mit der Baseline-Mechanik gefahrlos einschaltbar.
-- 🟢 **`check-locales` zum harten Gate machen**, sobald der Crowdin-Sync die 17 pending Locales
+- 🟢 **`check-locales` zum harten Gate machen**, sobald der Crowdin-Sync die 16 pending Locales
   nachzieht (`continue-on-error` aus dem Workflow entfernen).
 
 ## Bewusst NICHT geplant

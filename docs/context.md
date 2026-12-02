@@ -18,11 +18,12 @@ entfernen, sondern dessen tägliche Updates weiter mitzunehmen.
 | Upstream | `https://github.com/gioxx/MarvellousSuspender.git` (Remote `upstream`) |
 | Fork | `https://github.com/jAAstn/MarvellousSuspender.git` (Remote `origin`) |
 | `master` | 1:1 Spiegel von `upstream/master` |
-| `eigen-9.1.0-neu` | **aktiver Arbeitsbranch**, Manifest **9.1.0.2** |
-| `eigen-+-mast` | älterer Arbeitsstand, nur noch als Referenz |
+| `testing-bevor-merging-zu-eigen-+-mast` | **aktiver Arbeitsbranch**, Manifest **9.1.0.3** |
+| `eigen-9.1.0-neu` | vorheriger Neuaufbau, nur noch als Referenz |
 
-Upstream-Basis der aktuellen Fork-Änderungen ist `upstream/master` (Commit `e71b4ba9`, v9.1.0,
-Release-Tag `f12709e2`); der Arbeitsbranch `eigen-9.1.0-neu` ist darauf neu aufgebaut.
+Upstream-Basis ist `upstream/master` (Commit `adebe431`, v9.1.0, Stand 12.11.2026). Der
+Arbeitsbranch liegt mit 133 eigenen Commits davor und einem Upstream-Commit dahinter; vor dem
+nächsten Release den fehlenden Upstream-Commit einmergen (siehe [UPSTREAM_UPDATE.md](UPSTREAM_UPDATE.md)).
 
 ## Upstream-Konventionen, die wir übernehmen
 
@@ -52,9 +53,10 @@ Release-Tag `f12709e2`); der Arbeitsbranch `eigen-9.1.0-neu` ist darauf neu aufg
 ## Umgebung
 
 - Windows 11, Git Bash. Node + npm vorhanden (`node_modules` installiert).
-- Test-Suite: Vitest in Node (`npm test`), Chrome-API-Stub unter `tests/setup/chrome-stub.js`.
-- Kein automatisierter Browser-Lauf auf dem Entwicklungsrechner; der Handtest im
-  Unpacked-Profil nach [TESTING.md](TESTING.md) steht für UI-Änderungen weiterhin aus.
+- Test-Suite: Vitest in Node (`npm test`, 45 Dateien / 612 Tests) mit Chrome-API-Stub unter
+  `tests/setup/chrome-stub.js`; separater Chrome-for-Testing-E2E-Lauf (`npm run test:e2e`, 42 Tests).
+- Sichtbare UI-Änderungen brauchen weiterhin den Handtest im Unpacked-Profil nach
+  [TESTING.md](TESTING.md); der E2E-Lauf ersetzt ihn nicht.
 
 ## Dokumente in `docs/`
 
