@@ -86,7 +86,7 @@ npx eslint --quiet src/js/gsCustomSuspend.js src/js/tgs.js src/js/gsTabSuspendMa
 # d) Locale-JSON valide?
 node -e "for (const l of ['en','de']) JSON.parse(require('fs').readFileSync('src/_locales/'+l+'/messages.json','utf8').replace(/^\uFEFF/,''))"
 
-# e) Unit-Tests (Soll: 612/612 grün)
+# e) Unit-Tests (Soll: 602/602 grün)
 npm test
 npm run lint:ci
 
@@ -115,7 +115,7 @@ npm run lint:ci
 ### Tests nach dem Merge
 
 Die Suite ist seit 28.10.2026 fester Bestandteil des Branches (Vitest, `npm test`). Nach jedem
-Merge gilt: **612/612** müssen grün bleiben (siehe [TESTING.md](TESTING.md)). Neue Fork-Logik
+Merge gilt: **602/602** müssen grün bleiben (siehe [TESTING.md](TESTING.md)). Neue Fork-Logik
 braucht einen Test unter `tests/`
 (`AGENTS.md`, Definition of Done).
 

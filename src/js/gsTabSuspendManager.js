@@ -494,7 +494,7 @@ export const gsTabSuspendManager = (function() {
   // forceLevel indicates which users preferences to respect when attempting to suspend the tab
   // 1: Suspend if at all possible
   // 2: Respect whitelist, temporary whitelist, form input, pinned tabs, audible preferences, and exclude current active tab
-  // 3: Same as above (2), plus also respect internet connectivity, running on battery, and time to suspend=never preferences.
+  // 3: Same as above (2), plus also respect internet connectivity and time to suspend=never preferences.
   async function checkTabEligibilityForSuspension(tab, forceLevel) {
     // gsUtils.log(tab.id, 'gsTabSuspendManager', 'checkTabEligibilityForSuspension', forceLevel);
     if (forceLevel >= 1) {
@@ -534,34 +534,15 @@ export const gsTabSuspendManager = (function() {
       }
     }
     if (forceLevel >= 3) {
-      // All four reads are independent. isCharging() is a chrome.storage.session read,
-      // and reading it twice here made every automatic suspension pay for it twice.
-      const [ignoreOffline, ignoreCharging, initialSuspendTime, charging] = await Promise.all([
+      const [ignoreOffline, initialSuspendTime] = await Promise.all([
         gsStorage.getOption(gsStorage.IGNORE_WHEN_OFFLINE),
-        gsStorage.getOption(gsStorage.IGNORE_WHEN_CHARGING),
         gsStorage.getOption(gsStorage.SUSPEND_TIME),
-        tgs.isCharging(),
       ]);
       if (ignoreOffline && !navigator.onLine) {
         return false;
       }
-      if (ignoreCharging && charging) {
-        return false;
-      }
-      // Mirrors the effective-timeout logic in tgs.js's resetAutoSuspendTimerForTab():
-      // a battery-specific timeout (#252) can be "on" (non-'0') while the normal
-      // timeout is "Never" ('0') — the UI hides the normal-timeout-only options in
-      // that state but doesn't clear their stored value, so a stale '0' here must not
-      // reject a suspension that was legitimately scheduled off the battery timeout.
-      let effectiveSuspendTime = initialSuspendTime;
-      if (charging === false) {
-        const suspendTimeOnBattery = await gsStorage.getOption(gsStorage.SUSPEND_TIME_ON_BATTERY);
-        if (suspendTimeOnBattery !== '') {
-          effectiveSuspendTime = suspendTimeOnBattery;
-        }
-      }
       // [FORK] a custom per-URL rule can override a global "Never" (or force never with 0)
-      if ((await gsCustomSuspend.resolveSuspendTime(tab.url, effectiveSuspendTime)).minutes === 0) {
+      if ((await gsCustomSuspend.resolveSuspendTime(tab.url, initialSuspendTime)).minutes === 0) {
         return false;
       }
     }

@@ -19,7 +19,6 @@ beforeEach(() => {
   vi.spyOn(gsStorage, 'getStorageJSON').mockResolvedValue(false);
   vi.spyOn(gsStorage, 'getOption').mockImplementation(async (option) => {
     if (option === gsStorage.SUSPEND_TIME) return 30;
-    if (option === gsStorage.SUSPEND_TIME_ON_BATTERY) return '';
     return false;
   });
   vi.spyOn(gsUtils, 'checkWhiteList').mockResolvedValue(false);

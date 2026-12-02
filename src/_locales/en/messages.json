@@ -358,12 +358,6 @@
   "html_options_suspend_automatically_after": {
     "message": "Automatically suspend tabs after"
   },
-  "html_options_suspend_on_battery_after": {
-    "message": "Suspend tabs on battery power after"
-  },
-  "html_options_suspend_same_as_ac": {
-    "message": "Same as when plugged in"
-  },
   "html_options_suspend_never": {
     "message": "Never"
   },
@@ -431,9 +425,6 @@
   "html_options_suspend_claim_by_default_tooltip_line2": {
     "message": "A tab counts as \"suspended\" if its URL contains 'suspended.html'. Enabling this rewrites that URL to this install so TMS can manage the tab going forward.",
     "description": "Paragraph of a help tooltip. The text wraps by itself: don't split it or add line breaks."
-  },
-  "html_options_suspend_only_on_battery": {
-    "message": "Never suspend tabs when connected to power source"
   },
   "html_options_suspend_no_active_tabs": {
     "message": "Never suspend active tab in each window"
@@ -987,9 +978,6 @@
   },
   "js_popup_no_connectivity": {
     "message": "No network connection"
-  },
-  "js_popup_charging": {
-    "message": "Connected to power source"
   },
   "js_popup_blockedFile": {
     "message": "Local files cannot be suspended."

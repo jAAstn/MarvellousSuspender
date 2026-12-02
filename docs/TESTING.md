@@ -14,7 +14,7 @@ npx vitest run tests/gsUtils.cleanUrl.test.js   # eine Datei
 - Konfiguration: `vitest.config.mjs`, `environment: 'node'`, Setup `tests/setup/chrome-stub.js`.
 - Der Stub ist die **einzige** `chrome.*`-Attrappe. Er implementiert bewusst nur, was die Module
   beim Laden und in den Tests anfassen; ein nicht gestubbter Aufruf soll laut scheitern.
-- Aktueller Stand: **45 Dateien, 612 Tests, alle grün.** Die frühere Numeric-0-Abweichung
+- Aktueller Stand: **45 Dateien, 602 Tests, alle grün.** Die frühere Numeric-0-Abweichung
   in `gsTabSuspendManager.eligibility.test.js` ist mit der aktuellen Upstream-Semantik
   geschlossen; es bleibt keine bekannte rote Erwartung.
 
@@ -38,9 +38,9 @@ npm run lint:ci          # Gate: nur Verstöße, die nicht in lint-baseline.json
 npm run lint:baseline    # Baseline neu schreiben – nur bewusst, nach Fix-Runde/Regeländerung
 ```
 
-- `lint-baseline.json` friert **849** Bestandsverstöße als `file:line:rule` ein (neu erzeugt am
+- `lint-baseline.json` friert **841** Bestandsverstöße als `file:line:rule` ein (neu erzeugt am
   02.12.2026).
-- Aktueller Stand: `npm run lint` → **119 Errors, 757 Warnungen** (876 Probleme), alles
+- Aktueller Stand: `npm run lint` → **115 Errors, 753 Warnungen** (868 Probleme), alles
   vorbestehender Upstream-Backlog. `npm run lint:ci` ist **grün** (0 neue Verstöße).
   `tests/e2e/.tools/` (lokales Chrome for Testing) ist vom Lint-Lauf ausgenommen.
   Der rohe `lint`-Lauf bleibt rot, bis der Backlog abgebaut ist.
@@ -97,7 +97,6 @@ Handpflege-Sprache des Forks. Andere Locales kommen über Crowdin.
 - [ ] Regel `example.com : 0` bei global 5 min → Tab wird **nicht** suspendiert.
 - [ ] Reihenfolge: `example.com : 0` über `example.com : 5` → 0 gewinnt; vertauscht → 5 gewinnt.
 - [ ] Kommentarzeile `# test` und Leerzeilen stören nicht.
-- [ ] Battery: Stecker ziehen → Tabs ohne Regel nehmen den Battery-Wert, Tabs mit Regel behalten sie.
 
 ### Popup-Zeile
 

@@ -13,7 +13,12 @@ describe('gsStorage.getOption', () => {
   it('returns a stored option and the default for a missing one', async () => {
     await gsStorage.setOption(gsStorage.SUSPEND_TIME, '90');
     await expect(gsStorage.getOption(gsStorage.SUSPEND_TIME)).resolves.toBe('90');
-    await expect(gsStorage.getOption(gsStorage.SUSPEND_TIME_ON_BATTERY)).resolves.toBe('');
+    await expect(gsStorage.getOption(gsStorage.IGNORE_WHEN_OFFLINE)).resolves.toBe(false);
+    expect(gsStorage.SUSPEND_TIME_ON_BATTERY).toBeUndefined();
+    expect(gsStorage.IGNORE_WHEN_CHARGING).toBeUndefined();
+    const defaults = gsStorage.getSettingsDefaults();
+    expect(defaults).not.toHaveProperty('gsTimeToSuspendOnBattery');
+    expect(defaults).not.toHaveProperty('batteryCheck');
   });
 
   it('does not clone the whole settings object for a single read', async () => {

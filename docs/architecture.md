@@ -11,14 +11,12 @@
 | Kontext | Einstieg | Module | Zweck |
 |---|---|---|---|
 | **Service Worker** | `js/background.js` | `tgs`, `gsTabSuspendManager`, `gsTabDiscardManager`, `gsTabCheckManager`, `gsSession`, `gsBackup`, `gsNewsFeed`, `gsPrecapture`, … | Event-Hub: alle `chrome.tabs/windows/alarms/commands/contextMenus`-Listener, Timer, Queues |
-| **Offscreen Document** | `offscreen.html` / `js/offscreen.js` | – | Nur `navigator.getBattery()` (existiert nicht im SW) → meldet `charging` per Message an den SW |
 | **Suspended-Platzhalter** | `suspended.html` / `js/suspended.js` | `gsFavicon`, `gsCustomSuspend`, `gsMascot` | Die Seite, die ein suspendierter Tab anzeigt; liest Titel/URL/Favicon aus dem URL-Hash |
 | **Content Script** | `js/contentscript.js` | – | Meldet Formular-Eingaben, Scroll-Position, temporäre Pause; empfängt Init/Update |
 | **UI-Seiten** | `popup.html`, `options.html`, `history.html`, `recovery.html`, `debug.html`, `health.html`, `backup.html`, `shortcuts.html`, `about.html`, `news.html`, `permissions.html`, `update(d).html`, `restoring-window.html`, `broken.html` | jeweils `js/<name>.js` | Klassische Extension-Pages; importieren die gleichen ES-Module wie der SW (eigene Instanzen!) |
 
-**Wichtig:** ES-Module werden pro Kontext neu instanziiert. `tgs.isCharging()` im Popup kennt den
-Battery-Status des SW **nicht** (→ `undefined` = „unbekannt“). Zustand, der kontextübergreifend gebraucht
-wird, geht über `chrome.storage` (local/session/sync) oder `chrome.runtime.sendMessage`.
+**Wichtig:** ES-Module werden pro Kontext neu instanziiert. Zustand, der kontextübergreifend
+gebraucht wird, geht über `chrome.storage` (local/session/sync) oder `chrome.runtime.sendMessage`.
 
 ## Kern-Module (`src/js/`)
 
@@ -51,7 +49,7 @@ funktionieren, weil alle Module IIFE-Objekte exportieren und sich erst zur Laufz
 
 ```
 Tab aktiv ──(onActivated/onUpdated)──► tgs.resetAutoSuspendTimerForTab(tab)
-                                          │  liest SUSPEND_TIME (+ Battery), [FORK] Custom-Regel
+                                          │  liest SUSPEND_TIME, [FORK] Custom-Regel
                                           ▼
                                     chrome.alarms.create(String(tab.id), { when })
                                           │
@@ -59,7 +57,7 @@ Tab aktiv ──(onActivated/onUpdated)──► tgs.resetAutoSuspendTimerForTab
                                           ▼
                      gsTabSuspendManager.queueTabForSuspension(tab, forceLevel=3)
                                           │  checkTabEligibilityForSuspension (Whitelist, pinned, audio,
-                                          │  Gruppe, offline, charging, Never, Custom-Regel 0)
+                                          │  Gruppe, offline, Never, Custom-Regel 0)
                                           │  getContentScriptTabInfo (Formular? Scroll-Pos?)
                                           │  optional: Screenshot (SnapDOM, per scripting.executeScript)
                                           ▼
@@ -78,7 +76,7 @@ Tab aktiv ──(onActivated/onUpdated)──► tgs.resetAutoSuspendTimerForTab
 **forceLevel** (in `checkTabEligibilityForSuspension`):
 - 1 = erzwingen (nur Special-Tabs ausgenommen)
 - 2 = + Whitelist, temporäre Pause, Formular, pinned, audible, App-Window, Gruppe, aktiver Tab
-- 3 = + offline, charging, Timeout „Never“ / Custom-Regel 0 (automatischer Pfad)
+- 3 = + offline, Timeout „Never“ / Custom-Regel 0 (automatischer Pfad)
 
 ## Speicher-Layer
 
@@ -109,23 +107,23 @@ Die Datenpfade in `suspended.js` (`setUrl`, `setTitle`, `setReason`) und in `his
 ## Status-Modell (`gsUtils.STATUS_*`)
 
 `normal, active, suspended, discarded, special, whitelisted, tempWhitelist, formInput, pinned, audible,
-appWindow, groupedTab, tabGroup, noConnectivity, charging, blockedFile, never, loading, unknown`.
+appWindow, groupedTab, tabGroup, noConnectivity, blockedFile, never, loading, unknown`.
 Berechnet in `tgs.calculateTabStatus()`; treibt Popup-Text, Action-Icon (`setIconStatus`) und Debug-Seite.
 Seit dem Performance-Pass laufen die unabhängigen Schutz-Prüfungen parallel; die Auswertungsreihenfolge
 und damit der gemeldete Status bleiben unverändert. Seit 02.12.2026 hoistet der Timer-Sweep
-Charging/Fokus-Optionen einmal pro Lauf, cached `gsUtils.isBrowserInternalURL()` seine RegExp und
+Fokus-Optionen einmal pro Lauf, cached `gsUtils.isBrowserInternalURL()` seine RegExp und
 `gsUtils.isTabInAppWindow()` den Fenstertyp (Invalidierung über `windows.onRemoved`).
 
 ## Build / Tooling
 
 - `npm test` – Vitest 5 (`vitest.config.mjs`, `environment: 'node'`), Setup
-  `tests/setup/chrome-stub.js`. **45 Dateien, 612 Tests, alle grün.** Die frühere
+  `tests/setup/chrome-stub.js`. **45 Dateien, 602 Tests, alle grün.** Die frühere
   Numeric-0-Abweichung ist inzwischen durch die Upstream-Semantik geschlossen.
 - `npm run test:e2e` – separater Chrome-for-Testing-Lauf (`vitest.e2e.config.mjs`, `tests/e2e/`),
   nicht Teil von `npm test`; zuletzt **42/42** grün (Chrome 157).
 - `npm run lint` – ESLint 9 flat config (`eslint.config.mjs`), Legacy-Backlog mit
-  **849** eingefrorenen Einträgen. `npm run lint:ci` ist grün; der rohe Lauf meldet weiterhin
-  **119 Errors, 757 Warnungen** (Stand 02.12.2026) und ist erwartungsgemäß rot.
+  **841** eingefrorenen Einträgen. `npm run lint:ci` ist grün; der rohe Lauf meldet weiterhin
+  **115 Errors, 753 Warnungen** (Stand 02.12.2026) und ist erwartungsgemäß rot.
 - `npm run check-locales` – vergleicht alle Locales mit `en`; Fork-Keys nur in `en`+`de` →
   16 Locales mit „11 missing“ erwartet (Exit 1, informativ).
 - `npx grunt zip` – kopiert `src/` nach `build/`, ersetzt Debug-Flags/OAuth-Secret, packt

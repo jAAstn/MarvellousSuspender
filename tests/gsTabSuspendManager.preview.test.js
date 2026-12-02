@@ -112,7 +112,6 @@ beforeEach(async () => {
   vi.spyOn(gsTabCheckManager, 'unqueueTabCheck').mockImplementation(() => {});
   vi.spyOn(gsTabDiscardManager, 'queueTabForDiscard').mockImplementation(() => {});
   vi.spyOn(tgs, 'isCurrentFocusedTab').mockResolvedValue(false);
-  vi.spyOn(tgs, 'isCharging').mockResolvedValue(undefined);
   // The real one waits up to 3 seconds for a cache that nothing seeds here.
   vi.spyOn(tgs, 'getLastTabGroupKey').mockResolvedValue(null);
 });

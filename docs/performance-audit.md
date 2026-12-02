@@ -5,9 +5,10 @@
 > kleiner Chromium-Messlauf für H1/I3 (**N**). **Kein** Profiling der ganzen Extension: die Zahlen
 > gelten für den genannten Arbeitsschritt, nicht als Laufzeitversprechen für jeden Rechner.
 >
-> **Nachtrag 02.12.2026:** H4, H6 und H8 sind umgesetzt und getestet; H7, H9, I1, I3, I4, I5,
-> J und K4/K5 bleiben offen. `npm test` 612/612 (45 Dateien), E2E 42/42, `npm run lint:ci` grün
-> (849 Baseline-Einträge nach dem Re-Baseline), `npx grunt zip` baut `tms-9.1.0.3.zip`.
+> **Nachtrag 02.12.2026:** H4, H6 und H8 sind umgesetzt und getestet; H7, I1, I3, I4, I5,
+> J und K4/K5 bleiben offen. H9 entfällt: Die Battery-Unterstützung wurde entfernt.
+> `npm test` 602/602 (45 Dateien), E2E 42/42, `npm run lint:ci` grün (841 Baseline-Einträge
+> nach dem Re-Baseline), `npx grunt zip` baut `tms-9.1.0.3.zip`.
 >
 > **Nachtrag 01.12.2026:** zweiter vollständiger Durchgang über `src/js` und die Assets
 > (Abschnitte **H–M**). Damals: 591/591 Tests, 43 Dateien.
@@ -33,7 +34,6 @@ summierte sich das auf zweistellig viele Reads pro Tab-Wechsel.
   Aufrufer den Cache mutiert. `getSettings()` behält seinen Klon für mutierende Aufrufer.
 - Unabhängige Options-/Schutz-Prüfungen laufen per `Promise.all` parallel, ohne die
   Auswertungsreihenfolge (und damit den gemeldeten Status) zu ändern.
-- `isCharging()` wird pro Prüfung einmal gelesen statt zweimal.
 - `gsUtils` cacht Listen-Splits, kompilierte Regexe, den zuletzt geparsten URL-Hash und die
   Chrome-Version.
 
@@ -97,7 +97,7 @@ Unverändert offen.
 |---|---|---|
 | `js/snapdom.js` | ~250 KB | Ersetzt `html2canvas.min.js` (199 KB) für Screenshots. Wird nur bei Bedarf per `scripting.executeScript` in den Tab injiziert; im SW nur als Dateireferenz gebunden. Höhere Größe, dafür moderner und ohne Fremd-Canvas-Abhängigkeit. |
 | `font/*.woff2` | 48 + 40 KB | Variable Fonts, nur in Extension-Pages. OK. |
-| `js/tgs.js` | ~105 KiB / ~2 450 Zeilen | Wartbarkeit; die Laufzeitkosten pro Dokument stehen in I5. ⛔ (Upstream-Struktur) |
+| `js/tgs.js` | 111,8 KiB / 2 596 Zeilen | Wartbarkeit; die Laufzeitkosten pro Dokument stehen in I5. ⛔ (Upstream-Struktur) |
 | Assets der Suspended-Seite | – | `snoozy_tab*.svg`, `suspendy-guy.webp`, `style.css`: siehe **I1–I3**. Diese Tabelle bewertet nur, was dort nicht steht. |
 
 ---
@@ -225,26 +225,26 @@ wird genau einmal gelöscht.
 **Ort:** `tgs.js:879-932` (`resetAutoSuspendTimerForTab`), `103-111` (`isCurrentFocusedTab`),
 `933-1000` (`resetAutoSuspendTimerForAllTabs`).
 
-**Befund:** Im Sammelpfad sind `isCharging()` (session-Read) und die Fokus-Map (zwei
-session-Reads) für alle Tabs identisch, werden aber pro Tab erneut gelesen. Bei 100 Tabs sind
-das rund 300 Storage-Reads pro Reset; der Reset läuft bei Browserstart, Settings-Änderung,
-Online-/Offline- und Battery-Wechsel.
+**Befund:** Im Sammelpfad ist die Fokus-Map (zwei session-Reads) für alle Tabs identisch,
+wird aber pro Tab erneut gelesen. Bei 100 Tabs sind das rund 200 Storage-Reads pro Reset; der
+Reset läuft bei Browserstart, Settings-Änderung und Online-/Offline-Wechsel. (Der frühere
+Charging-Read ist mit der Battery-Unterstützung am 02.12.2026 entfallen.)
 
-**Vorschlag:** Optionale Parameter (`suspendTime`, `charging`, `focusedWindowId`,
+**Vorschlag:** Optionale Parameter (`suspendTime`, `focusedWindowId`,
 `focusedTabIdByWindow`) durchreichen, wenn der Sammelpfad sie schon hat; der Einzelpfad bleibt
 unverändert.
 
 **Status:** umgesetzt am 02.12.2026 (`tgs.js`). `resetAutoSuspendTimerForAllTabs()` liest
-Suspend-Timeout, Batterie-Timeout, Charging, `IGNORE_ACTIVE_TABS`, das fokussierte Fenster und
-die Fokus-Map einmal und reicht sie an jeden Tab weiter; der Einzelpfad bleibt bei den
-bisherigen Reads. Der Fokus-Snapshot wird wie die Tab-Liste als Momentaufnahme behandelt;
-ein Fokuswechsel während des Sweeps läuft weiter über den normalen `onActivated`-Pfad.
-`tests/tgs.resetAllTimers.test.js` prüft, dass der Sammelpfad genau die drei Session-Werte
-(`gsIsCharging`, `gsCurrentFocusedWindowId`, `gsCurrentFocusedTabIdByWindowId`) einmal liest
-und die zwei Tabs danach keine weiteren Fokus-/Charging-Reads auslösen. Zusätzlich deckt es
-den Schutz fokussierter/aktiver Tabs, den Battery-Timeout und eine Custom-Regel `0` im
-Sammelpfad ab. Die Fokus-/Active-Semantik liegt jetzt in `gsUtils.isProtectedActiveTab()`
-(optionaler Snapshot), damit Einzel- und Sammelpfad nicht auseinanderlaufen.
+Suspend-Timeout, `IGNORE_ACTIVE_TABS`, das fokussierte Fenster und die Fokus-Map einmal und
+reicht sie an jeden Tab weiter; der Einzelpfad bleibt bei den bisherigen Reads. Der
+Fokus-Snapshot wird wie die Tab-Liste als Momentaufnahme behandelt; ein Fokuswechsel während
+des Sweeps läuft weiter über den normalen `onActivated`-Pfad.
+`tests/tgs.resetAllTimers.test.js` prüft, dass der Sammelpfad genau die zwei Session-Werte
+(`gsCurrentFocusedWindowId`, `gsCurrentFocusedTabIdByWindowId`) einmal liest und die zwei Tabs
+danach keine weiteren Fokus-Reads auslösen. Zusätzlich deckt es den Schutz fokussierter/aktiver
+Tabs und eine Custom-Regel `0` im Sammelpfad ab. Die Fokus-/Active-Semantik liegt jetzt in
+`gsUtils.isProtectedActiveTab()` (optionaler Snapshot), damit Einzel- und Sammelpfad nicht
+auseinanderlaufen.
 
 ### H5. Tab-State: Read-Modify-Write pro Property, Write nicht abgewartet
 
@@ -338,24 +338,18 @@ gecacht. Der Cache ist ausdrücklich **nur im Service Worker** aktiv
 den In-Flight-Race; `tests/background.externalMessage.test.js` prüft den tatsächlichen
 `windows.onRemoved`-Listener des Service Workers.
 
-### H9. Offscreen-Dokument lebt dauerhaft, obwohl beide Battery-Optionen standardmäßig aus sind
+### H9. entfällt — Battery-Unterstützung wurde entfernt
 
-**Ort:** `background.js:45-57` (`ensureOffscreenDocument()`), Aufruf in `background.js:59` bei
-jedem Service-Worker-Start, `offscreen.js`.
+**Ort (historisch):** `background.js` (`ensureOffscreenDocument()`), `offscreen.html`, `offscreen.js`.
 
-**Befund:** Das Dokument wird bei jedem Wake erzeugt und nie geschlossen; es existiert nur für
-`navigator.getBattery()`. Seine beiden Verbraucher – `IGNORE_WHEN_CHARGING` (Default `false`)
-und `SUSPEND_TIME_ON_BATTERY` (Default `''`) – sind standardmäßig aus. Damit läuft für die
-meisten Nutzer ein zusätzlicher Extension-Renderer dauerhaft mit, für eine Funktion, die sie
-nie einschalten.
+**Befund (historisch):** Das Offscreen-Dokument existierte nur für `navigator.getBattery()` und
+lief dauerhaft, obwohl `IGNORE_WHEN_CHARGING` (Default `false`) und `SUSPEND_TIME_ON_BATTERY`
+(Default `''`) standardmäßig aus waren.
 
-**Vorschlag:** Dokument nur erzeugen, wenn eine der beiden Optionen es braucht, sonst
-`chrome.offscreen.closeDocument()`; bei Settings-Änderung über `storage.onChanged` neu
-erzeugen bzw. schließen. Das Prädikat „braucht Battery-Status“ als reine Funktion testen, den
-Rest per Handcheck (Option an/aus, SW-Recycle).
-
-**Risiko:** mittel – Zustandsmaschine; die bestehende Toleranz gegen parallele Erzeugung muss
-erhalten bleiben.
+**Erledigt am 02.12.2026:** Die Battery-Unterstützung ist vollständig entfernt – Offscreen-Dokument,
+`offscreen`-Permission, beide Optionen, `tgs.isCharging()`/`setCharging()`, Popup-Status und
+Debug-Anzeige. Damit existiert weder das Dokument noch ein zusätzlicher Extension-Renderer; die
+Maßnahme ist obsolet statt umgesetzt.
 
 ---
 
@@ -417,7 +411,7 @@ die Seite in einem von sieben modellierten Zuständen treffen.
 **Risiko:** mittel (visuelle Regression), Aufwand mittel.
 **Messlauf (01.12.2026):** siehe **N**.
 
-### I4. `img/legacy/` dupliziert 961 KiB
+### I4. `img/legacy/` dupliziert 913 KiB
 
 **Befund:** Kompletter zweiter Bildsatz inklusive der beiden SVGs (284 + 200 KB) für die
 Legacy-Maskottchen-Option; beides landet im Zip.
@@ -428,8 +422,8 @@ WebP). **Wirkung:** Download-/Update-Größe, nicht Laufzeit.
 ### I5. Jedes suspendierte Tab-Dokument zieht den kompletten Modulgraphen
 
 **Ort:** `suspended.js` importiert `tgs.js`; nach Auflösung der Imports sind es **18 Module mit
-~469 KiB Quelltext** (u. a. `tgs.js` 105 KiB, `gsUtils.js` 73 KiB, `gsSession.js` 48 KiB,
-`gsTabSuspendManager.js` 38 KiB) pro Dokument. Der Graph ist zyklisch: `gsStorage → gsSession →
+477,8 KiB Quelltext** (u. a. `tgs.js` 111,8 KiB, `gsUtils.js` 75,7 KiB, `gsSession.js` 47,8 KiB,
+`gsTabSuspendManager.js` 36,7 KiB) pro Dokument. Der Graph ist zyklisch: `gsStorage → gsSession →
 tgs → gsStorage`, `gsIndexedDb → gsSession`, und `gsUtils` importiert `tgs`,
 `gsTabSuspendManager`, `gsTabDiscardManager`, `gsSession` und `gsIndexedDb` (`gsUtils.js:2-11`).
 
@@ -441,10 +435,18 @@ in `gsStorage.js:10`, einer in `gsPrecapture.js:230` und die Permission-Kette in
 50–200 suspendierten Tabs ist das nach Einschätzung der größte Posten dieses Abschnitts –
 größer als I1 und I3 zusammen (Messung steht aus, wie überall hier).
 
-Wichtig: **das bloße Verschieben der vier von `suspended.js` genutzten `tgs`-Symbole bringt
-nichts.** Gemessen bleibt es bei 18 Modulen / 469 KiB, weil `gsUtils` über `gsTabDiscardManager`
-und `gsSession` wieder zu `tgs` zurückführt. Erst wenn `gsUtils` und `gsIndexedDb` entkoppelt
-sind, bleibt bei der Seite etwa die Hälfte übrig (~10 Module / ~230 KiB).
+Wichtig: **das bloße Verschieben der acht von `suspended.js` genutzten `tgs`-Symbole bringt
+nichts.** Gemessen bleibt es bei 18 Modulen / 477,8 KiB, weil `gsUtils` über
+`gsTabDiscardManager`/`gsTabSuspendManager` und `gsSession` wieder zu `tgs` zurückführt.
+
+Die Stufen 1–2 allein ändern auf der Suspended-Seite **nichts** (0 KiB, weiterhin 18 Module):
+Sie lösen zwar zwei Zyklen, aber `gsUtils` zieht über `gsTabSuspendManager` und
+`gsTabDiscardManager` weiterhin `tgs` in den Graphen. Auch die in den Stufen 1–3 genannten
+Kanten reichen für sich genommen nicht, weil `gsUtils` weiterhin `tgs` importiert und
+`gsFavicon`/`suspended.js` weiterhin an `gsUtils` hängen. Die gemessene Untergrenze von 8 Modulen / 121,4 KiB (realistisch 9–10 Module /
+~140–160 KiB) gilt deshalb für einen vollständigen Schnitt, der die Seite auch von
+`gsUtils`/`gsFavicon` und den verbleibenden `tgs`-Importen löst – nicht für die Stufen 1–4
+dieses Plans.
 
 **Vorschlag, in Stufen (jede eine eigene PR, in dieser Reihenfolge):**
 1. `getSessionId()` (heute `gsSession.js:131`) in ein eigenes Modul ziehen, das nur `gsStorage`
@@ -463,12 +465,14 @@ sind, bleibt bei der Seite etwa die Hälfte übrig (~10 Module / ~230 KiB).
    Aufrufer. `unsuspendTab()` eignet sich dafür: es benutzt nur diese Helfer und
    `chrome.tabs.update`.
 
-Die gemessenen ~10 Module / ~230 KiB gelten für die Stufen 1–4 **zusammen**; Stufe 5 allein
-bringt weiterhin nichts. Ohne Stufe 3 bleibt `gsTabState.js` über `gsStorage → gsUtils` wieder
-am alten Graphen hängen – deshalb die Reihenfolge.
+Die 8 Module / 121,4 KiB sind die gemessene Untergrenze eines vollständigen Schnitts, nicht
+der hier skizzierten Stufen 1–4; realistisch bleiben 9–10 Module / ~140–160 KiB. Stufe 5
+allein bringt weiterhin nichts. Ohne Stufe 3 bleibt `gsTabState.js` über
+`gsStorage → gsUtils` wieder am alten Graphen hängen – deshalb die Reihenfolge.
 
-**Wirkung:** Etwa halber Modul-Payload, dazu drei Extension-API-Aufrufe und vier
-Listener-Registrierungen weniger pro suspendiertem Tab; der stärkste Hebel bei vielen Tabs.
+**Wirkung:** Deutlich kleinerer Modul-Payload (Untergrenze: 8 statt 18 Module), dazu drei
+Extension-API-Aufrufe und vier Listener-Registrierungen weniger pro suspendiertem Tab; der
+stärkste Hebel bei vielen Tabs.
 **Aufwand/Risiko:** groß – mehrere PRs, Stufe 4 allein bringt nichts und gehört erst nach 1–3.
 Jede Stufe hält das Verhalten gleich und läuft gegen die bestehenden Tests.
 
@@ -609,8 +613,8 @@ der Messauflösung. Die 100-Dokument-Zeile ist eine Extrapolation, kein gemessen
 mit 100 Tabs. Die Zahlen stützen die Struktur-Aussagen, ersetzen aber kein Profiling der ganzen
 Extension: Netzwerk-/Disk-Latenz, Renderer-Start und Chrome-internes Caching sind nicht enthalten.
 
-**Verifikation (02.12.2026):** `npm test` 612/612 grün (45 Dateien), E2E 42/42,
-`npm run lint:ci` grün (849 Baseline-Einträge), `npx grunt zip` baut
+**Verifikation (02.12.2026):** `npm test` 602/602 grün (45 Dateien), E2E 42/42,
+`npm run lint:ci` grün (841 Baseline-Einträge), `npx grunt zip` baut
 `build/zip/tms-9.1.0.3.zip`.
 
 **Hinweis:** Ältere Verifikationsläufe vor dem 02.12.2026 sind überholt; maßgeblich ist der aktuelle Block oben.
@@ -631,7 +635,7 @@ Extension: Netzwerk-/Disk-Latenz, Renderer-Start und Chrome-internes Caching sin
 | 8 | **I2** toten Update-Banner entfernen | 🅵 | klein | mittel | umgesetzt, Handcheck offen |
 | 9 | **J1** Session-Snapshot: Read sparen, Signatur, Debounce | 🅄 | klein–mittel | mittel | offen (erweitert D) |
 | 10 | **I5** Modulgraph entkoppeln (Stufen 1–5, eigene PRs) | 🅄 | groß | hoch | offen (neu) |
-| 11 | **H9** Offscreen-Dokument nur bei Bedarf erzeugen | 🅵 | mittel | mittel | offen (neu) |
+| 11 | **H9** Offscreen-Dokument nur bei Bedarf erzeugen | 🅵 | mittel | mittel | entfällt (Battery entfernt) |
 | 12 | **H4/H8** invariante Reads hoisten, Fenstertyp cachen | 🅄 | mittel | mittel | **H4/H8 erledigt** (02.12.2026) |
 | 13 | **H6/H7** RegExp cachen, einen Fokus-Hop sparen | 🅄 | klein | mittel | **H6 erledigt**; H7 offen |
 | 14 | **I3** `style.css` für die Suspended-Seite schneiden | 🅵 | mittel | mittel | offen; Messlauf **N** |
@@ -655,8 +659,8 @@ Verifikation in **N**.
   umgesetzt (der kontextübergreifende Race bleibt offen), H1 ist umgesetzt, J1 ist offen und
   braucht einen Test, der den doppelten Snapshot reproduziert.
 - **Welle 3 (Feinschliff):** H9, H4, H8, H7, I3, K4, K5. **Stand 02.12.2026:** H4 und H8
-  sind umgesetzt; offen sind H9, H7, I3, K4 und K5. H9 und I3 brauchen einen Handcheck,
-  H9 zusätzlich einen Test des „braucht Battery-Status“-Prädikats. I3 ist gemessen (**N**).
+  sind umgesetzt; H9 ist entfallen (Battery entfernt), offen sind H7, I3, K4 und K5.
+  I3 braucht einen Handcheck und ist gemessen (**N**).
 - **Welle 4 (Refactor-Serie, eigene Issues):** I5 in den Stufen 1–5. Erst nach den Wellen 1–3
   anfangen, weil deren Fixes dieselben Dateien berühren; jede Stufe eine PR, keine Stufe allein
   mehr als „Facade verschieben“ verkaufen.

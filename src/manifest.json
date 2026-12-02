@@ -13,8 +13,7 @@
     "alarms",
     "favicon",
     "scripting",
-    "tabGroups",
-    "offscreen"
+    "tabGroups"
   ],
   "optional_permissions": [
     "downloads",

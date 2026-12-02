@@ -884,27 +884,9 @@ export const tgs = (function() {
       await clearAutoSuspendTimerForTabId(tab.id);
     }
 
-    // The two lookups and the two checks are independent of each other; awaiting them
-    // one by one made every timer reset pay four sequential IPC round trips.
-    const [initialSuspendTime, charging] = await Promise.all([
-      timerSnapshot ? timerSnapshot.suspendTime : gsStorage.getOption(gsStorage.SUSPEND_TIME),
-      timerSnapshot ? timerSnapshot.charging : isCharging(),
-    ]);
-    let suspendTime = initialSuspendTime;
-    // A battery-specific timeout (#252) only kicks in when one is actually set and we
-    // know for certain we're running unplugged — isCharging() returns undefined (not
-    // false) both when navigator.getBattery is unavailable in this MV3 service worker
-    // and before its initial promise resolves, so an explicit === false check is
-    // required here; treating "unknown" as "unplugged" would apply the override while
-    // still on AC.
-    if (charging === false) {
-      const suspendTimeOnBattery = timerSnapshot?.suspendTimeOnBattery !== undefined
-        ? timerSnapshot.suspendTimeOnBattery
-        : await gsStorage.getOption(gsStorage.SUSPEND_TIME_ON_BATTERY);
-      if (suspendTimeOnBattery !== '') {
-        suspendTime = suspendTimeOnBattery;
-      }
-    }
+    let suspendTime = timerSnapshot
+      ? timerSnapshot.suspendTime
+      : await gsStorage.getOption(gsStorage.SUSPEND_TIME);
     // [FORK] per-URL custom timeout (Options → "Custom auto-suspend times") overrides the global one
     const [resolvedSuspend, isProtectedActive] = await Promise.all([
       gsCustomSuspend.resolveSuspendTime(tab.url, suspendTime),
@@ -959,23 +941,18 @@ export const tgs = (function() {
 
     const tabs = await gsChrome.tabsQuery({});
     // These values are identical for every tab in the sweep. Read them once instead of
-    // once per tab (the old path paid two session reads for focus, one for charging and
-    // one for the battery timeout on each of hundreds of tabs). The focus snapshot is a
-    // moment in time, like the tab list itself; a focus change during the sweep is handled
-    // by the normal onActivated path.
-    const [suspendTime, suspendTimeOnBattery, charging, ignoreActiveTabs, focusedWindowId, focusedTabIdByWindow] =
+    // once per tab (the old path paid two session reads for focus on each of hundreds of
+    // tabs). The focus snapshot is a moment in time, like the tab list itself; a focus
+    // change during the sweep is handled by the normal onActivated path.
+    const [suspendTime, ignoreActiveTabs, focusedWindowId, focusedTabIdByWindow] =
       await Promise.all([
         gsStorage.getOption(gsStorage.SUSPEND_TIME),
-        gsStorage.getOption(gsStorage.SUSPEND_TIME_ON_BATTERY),
-        isCharging(),
         gsStorage.getOption(gsStorage.IGNORE_ACTIVE_TABS),
         gsStorage.getStorageJSON('session', 'gsCurrentFocusedWindowId'),
         getCurrentFocusedTabIdByWindowId(),
       ]);
     const timerSnapshot = {
       suspendTime,
-      suspendTimeOnBattery,
-      charging,
       ignoreActiveTabs,
       focusedWindowId,
       focusedTabIdByWindow,
@@ -1971,14 +1948,6 @@ export const tgs = (function() {
     return gsStorage.saveStorage('session', 'gsCurrentFocusedWindowId', value);
   }
 
-  async function isCharging() {
-    return gsStorage.getStorageJSON('session', 'gsIsCharging');
-  }
-
-  async function setCharging(value) {
-    return gsStorage.saveStorage('session', 'gsIsCharging', value);
-  }
-
 
   function getContentScriptStatus(tabId, knownContentScriptStatus) {
     return new Promise((resolve) => {
@@ -2016,7 +1985,6 @@ export const tgs = (function() {
   //tempWhitelist: a tab that has been manually paused
   //pinned: a pinned tab (and IGNORE_PINNED is true)
   //whitelisted: a tab that has been whitelisted
-  //charging: computer currently charging (and IGNORE_WHEN_CHARGING is true)
   //noConnectivity: internet currently offline (and IGNORE_WHEN_OFFLINE is true)
   //unknown: an error detecting tab status
   async function calculateTabStatus(tab, knownContentScriptStatus, callback) {
@@ -2058,19 +2026,9 @@ export const tgs = (function() {
     }
     //check never suspend
     //should come after whitelist check as it causes popup to show the whitelisting option
-    const [initialSuspendTime, chargingNow] = await Promise.all([
-      gsStorage.getOption(gsStorage.SUSPEND_TIME),
-      isCharging(),
-    ]);
-    let effectiveSuspendTime = initialSuspendTime;
-    if (chargingNow === false) {
-      const suspendTimeOnBattery = await gsStorage.getOption(gsStorage.SUSPEND_TIME_ON_BATTERY);
-      if (suspendTimeOnBattery !== '') {
-        effectiveSuspendTime = suspendTimeOnBattery;
-      }
-    }
+    const initialSuspendTime = await gsStorage.getOption(gsStorage.SUSPEND_TIME);
     // [FORK] a custom rule can re-enable (or, with 0, disable) suspension for this URL
-    if ((await gsCustomSuspend.resolveSuspendTime(tab.url, effectiveSuspendTime)).minutes === 0) {
+    if ((await gsCustomSuspend.resolveSuspendTime(tab.url, initialSuspendTime)).minutes === 0) {
       callback(gsUtils.STATUS_NEVER);
       return;
     }
@@ -2083,8 +2041,7 @@ export const tgs = (function() {
         }
         // The option reads and the protection checks are independent; run them together
         // and decide in the same order afterwards, so the reported status is unchanged.
-        const [ignoreCharging, ignoreOffline, isPinned, isAudible, isAppWindow, isGrouped, isTabGroup, isActive] = await Promise.all([
-          gsStorage.getOption(gsStorage.IGNORE_WHEN_CHARGING),
+        const [ignoreOffline, isPinned, isAudible, isAppWindow, isGrouped, isTabGroup, isActive] = await Promise.all([
           gsStorage.getOption(gsStorage.IGNORE_WHEN_OFFLINE),
           gsUtils.isProtectedPinnedTab(tab),
           gsUtils.isProtectedAudibleTab(tab),
@@ -2093,11 +2050,6 @@ export const tgs = (function() {
           gsUtils.isProtectedTabGroupTab(tab),
           gsUtils.isProtectedActiveTab(tab),
         ]);
-        //check running on battery
-        if ( ignoreCharging && chargingNow ) {
-          callback(gsUtils.STATUS_CHARGING);
-          return;
-        }
         //check internet connectivity
         if ( ignoreOffline && !navigator.onLine ) {
           callback(gsUtils.STATUS_NOCONNECTIVITY);
@@ -2599,8 +2551,6 @@ export const tgs = (function() {
     getCurrentFocusedTabIdByWindowId,
     setCurrentStationaryWindowId,
     setCurrentFocusedWindowId,
-    isCharging,
-    setCharging,
 
     isCurrentStationaryTab,
     isCurrentFocusedTab,

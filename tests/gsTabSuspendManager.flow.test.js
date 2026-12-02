@@ -83,7 +83,6 @@ beforeEach(async () => {
   vi.spyOn(gsTabCheckManager, 'unqueueTabCheck').mockImplementation(() => {});
   vi.spyOn(gsTabDiscardManager, 'queueTabForDiscard').mockImplementation(() => {});
   vi.spyOn(tgs, 'isCurrentFocusedTab').mockResolvedValue(false);
-  vi.spyOn(tgs, 'isCharging').mockResolvedValue(undefined);
   // The real one waits up to 3 seconds for a cache that nothing seeds here.
   vi.spyOn(tgs, 'getLastTabGroupKey').mockResolvedValue(null);
 
@@ -167,7 +166,7 @@ describe('suspension flow with screen capture off', () => {
   });
 });
 
-// At level 2. What level 3 adds (offline, charging, suspend time) is decided before the job
+// At level 2. What level 3 adds (offline, suspend time) is decided before the job
 // is queued and is pinned with checkTabEligibilityForSuspension(), in the eligibility file.
 describe('suspension flow and the status the content script reports', () => {
   it.each([

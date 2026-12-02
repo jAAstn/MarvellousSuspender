@@ -119,7 +119,6 @@ describe('tgs.resetAutoSuspendTimerForAllTabs', () => {
       return false;
     });
     gsStorage.getStorageJSON.mockImplementation(async (area, key) => {
-      if (key === 'gsIsCharging') return true;
       if (key === 'gsCurrentFocusedWindowId') return 1;
       if (key === 'gsCurrentFocusedTabIdByWindowId') return { 1: 1 };
       return undefined;
@@ -132,45 +131,42 @@ describe('tgs.resetAutoSuspendTimerForAllTabs', () => {
     expect(chrome.alarms.create.mock.calls[0][0]).toBe('3');
   });
 
-  it('applies the battery timeout and custom zero rule in the batch path', async () => {
+  it('applies a custom zero rule in the batch path', async () => {
     gsUtils.isProtectedActiveTab.mockRestore();
     const batchTabs = [
-      { id: 1, windowId: 1, url: 'https://battery.example/', status: 'complete', discarded: false, active: false },
+      { id: 1, windowId: 1, url: 'https://timed.example/', status: 'complete', discarded: false, active: false },
       { id: 2, windowId: 1, url: 'https://custom.example/', status: 'complete', discarded: false, active: false },
     ];
     chrome.tabs.query = vi.fn((queryInfo, callback) => callback(batchTabs));
     gsStorage.getOption.mockImplementation(async (option) => {
       if (option === gsStorage.SUSPEND_TIME) return 30;
-      if (option === gsStorage.SUSPEND_TIME_ON_BATTERY) return 5;
       return false;
     });
     gsStorage.getStorageJSON.mockImplementation(async (area, key) => {
-      if (key === 'gsIsCharging') return false;
       if (key === 'gsCurrentFocusedWindowId') return 1;
       if (key === 'gsCurrentFocusedTabIdByWindowId') return {};
       return undefined;
     });
     gsCustomSuspend.resolveSuspendTime.mockImplementation(async (url) => (
-      url.includes('custom.example') ? { minutes: 0, isCustom: true } : { minutes: 5, isCustom: false }
+      url.includes('custom.example') ? { minutes: 0, isCustom: true } : { minutes: 30, isCustom: false }
     ));
 
     const before = Date.now();
     await tgs.resetAutoSuspendTimerForAllTabs();
     const after = Date.now();
 
-    expect(gsCustomSuspend.resolveSuspendTime).toHaveBeenCalledWith('https://battery.example/', 5);
-    expect(gsCustomSuspend.resolveSuspendTime).toHaveBeenCalledWith('https://custom.example/', 5);
+    expect(gsCustomSuspend.resolveSuspendTime).toHaveBeenCalledWith('https://timed.example/', 30);
+    expect(gsCustomSuspend.resolveSuspendTime).toHaveBeenCalledWith('https://custom.example/', 30);
     expect(chrome.alarms.create).toHaveBeenCalledTimes(1);
     expect(chrome.alarms.create.mock.calls[0][0]).toBe('1');
     const alarmWhen = chrome.alarms.create.mock.calls[0][1].when;
-    const fiveMinutes = 5 * 60 * 1000;
-    expect(alarmWhen).toBeGreaterThanOrEqual(before + fiveMinutes);
-    expect(alarmWhen).toBeLessThanOrEqual(after + fiveMinutes + 1000);
+    const thirtyMinutes = 30 * 60 * 1000;
+    expect(alarmWhen).toBeGreaterThanOrEqual(before + thirtyMinutes);
+    expect(alarmWhen).toBeLessThanOrEqual(after + thirtyMinutes + 1000);
   });
 
   it('reads the invariant timer inputs once for the whole sweep', async () => {
     gsStorage.getStorageJSON.mockImplementation(async (area, key) => {
-      if (key === 'gsIsCharging') return true;
       if (key === 'gsCurrentFocusedWindowId') return 1;
       if (key === 'gsCurrentFocusedTabIdByWindowId') return { 1: 2 };
       return undefined;
@@ -180,12 +176,11 @@ describe('tgs.resetAutoSuspendTimerForAllTabs', () => {
 
     await tgs.resetAutoSuspendTimerForAllTabs();
 
-    // Before H4 every tab re-read charging and the two focus values; with two tabs that
-    // would be six session reads. The batch reads each invariant once instead.
+    // Before H4 every tab re-read the two focus values; with two tabs that would be
+    // four session reads. The batch reads each invariant once instead.
     expect(gsStorage.getStorageJSON.mock.calls.map(([, key]) => key).sort()).toEqual([
       'gsCurrentFocusedTabIdByWindowId',
       'gsCurrentFocusedWindowId',
-      'gsIsCharging',
     ]);
   });
 });

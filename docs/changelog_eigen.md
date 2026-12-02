@@ -18,6 +18,39 @@
 
 ---
 
+## [Fork] 2026-12-02 (14) — Battery-Unterstützung entfernt
+
+### Entfernt
+- **Battery komplett** (`background.js`, `manifest.json`, `offscreen.html`, `js/offscreen.js`,
+  `gsStorage.js`, `tgs.js`, `gsTabSuspendManager.js`, `gsUtils.js`, `gsCustomSuspend.js`,
+  `popup.js`, `options.html`, `options.js`, `debug.html`, `debug.js`, `img/icons.svg`):
+  Offscreen-Dokument, `offscreen`-Permission, `SUSPEND_TIME_ON_BATTERY`,
+  `IGNORE_WHEN_CHARGING`, `isCharging()`/`setCharging()`, der Charging-Status im Popup und
+  die Power-Source-Zeile im Debug-Page sind weg. Auf einem Desktop ohne Akku gibt es damit
+  keinen Pfad mehr, der `charging: true` als dauerhaften Zustand interpretiert und die
+  automatische Suspension blockiert oder den AC-Timeout überschreibt. Alte Sync-Werte werden
+  ignoriert, weil `getSettingsDefaults()` sie nicht mehr listet.
+- **Tests angepasst** (`gsTabSuspendManager.eligibility`, `gsTabSuspendManager.flow`,
+  `gsTabSuspendManager.preview`, `tgs.resetAllTimers`, `tgs.promiseLintPaths`,
+  `gsStorage.getOption`): Battery-Fälle und `isCharging`-Stubs entfernt; der Batch-Test prüft
+  jetzt die Custom-0-Regel gegen den normalen Timeout.
+
+### Doku
+- `docs/performance-audit.md`: H9 als entfallen markiert; I4 auf die gemessenen **913 KiB**
+  korrigiert; I5 nennt **acht** von `suspended.js` genutzte `tgs`-Symbole und hält fest, dass
+  die Stufen 1–2 allein **0 KiB** bringen; die Untergrenze von 8 Modulen / 121,4 KiB gilt
+  für einen vollständigen Schnitt, nicht für die Stufen 1–4 (realistisch 9–10 Module /
+  ~140–160 KiB).
+- `architecture.md`, `DECISIONS.md`, `TESTING.md`, `PERSOENLICHE_AENDERUNGEN.md`,
+  `roadmap.md`: Battery-Erwähnungen und Statuslisten bereinigt.
+
+### Verifikation
+- `npm test`: **45 Dateien / 602 Tests**, alle grün.
+- E2E: **42/42** in Chrome for Testing 157.
+- `npm run lint:ci` grün; `npx grunt zip` baut `build/zip/tms-9.1.0.3.zip`.
+
+---
+
 ## [Fork] 2026-12-02 (13) — Reload-History und Hot-Path-Welle 3
 
 ### Behoben

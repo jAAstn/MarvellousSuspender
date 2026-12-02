@@ -50,7 +50,6 @@ beforeEach(async () => {
   check = gsTabSuspendManager.checkTabEligibilityForSuspension;
 
   vi.spyOn(tgs, 'isCurrentFocusedTab').mockResolvedValue(false);
-  vi.spyOn(tgs, 'isCharging').mockResolvedValue(undefined);
   // The real one waits up to 3 seconds for a cache that nothing seeds here.
   vi.spyOn(tgs, 'getLastTabGroupKey').mockResolvedValue(null);
 });
@@ -259,8 +258,7 @@ describe('checkTabEligibilityForSuspension at force level 2', () => {
 
   it('ignores every level 3 condition', async () => {
     vi.stubGlobal('navigator', { onLine: false });
-    tgs.isCharging.mockResolvedValue(true);
-    await setOptions({ IGNORE_WHEN_OFFLINE: true, IGNORE_WHEN_CHARGING: true, SUSPEND_TIME: '0' });
+    await setOptions({ IGNORE_WHEN_OFFLINE: true, SUSPEND_TIME: '0' });
     await expect(check(makeTab(), 2)).resolves.toBe(true);
   });
 });
@@ -286,31 +284,12 @@ describe('checkTabEligibilityForSuspension at force level 3', () => {
     await expect(check(makeTab(), 3)).resolves.toBe(expected);
   });
 
+  // Columns: suspend time, eligible.
   it.each([
-    ['rejects', 'charging with the option on', true, true, false],
-    ['accepts', 'on battery with the option on', true, false, true],
-    ['accepts', 'in an unknown charging state with the option on', true, undefined, true],
-    ['accepts', 'charging with the option off', false, true, true],
-  ])('%s a tab while %s', async (verb, label, option, charging, expected) => {
-    tgs.isCharging.mockResolvedValue(charging);
-    await setOptions({ IGNORE_WHEN_CHARGING: option });
-    await expect(check(makeTab(), 3)).resolves.toBe(expected);
-  });
-
-  // Columns: suspend time, suspend time on battery, isCharging(), eligible.
-  it.each([
-    ['60', '', undefined, true],
-    ['0', '', undefined, false],
-    ['0', '', false, false],
-    ['0', '30', false, true],
-    ['0', '30', true, false],
-    ['0', '30', undefined, false],
-    ['60', '0', false, false],
-    ['60', '0', true, true],
-    ['60', '0', undefined, true],
-  ])('with suspend time %j, battery time %j and charging %j resolves %j', async (suspendTime, batteryTime, charging, expected) => {
-    tgs.isCharging.mockResolvedValue(charging);
-    await setOptions({ SUSPEND_TIME: suspendTime, SUSPEND_TIME_ON_BATTERY: batteryTime });
+    ['60', true],
+    ['0', false],
+  ])('with suspend time %j resolves %j', async (suspendTime, expected) => {
+    await setOptions({ SUSPEND_TIME: suspendTime });
     await expect(check(makeTab(), 3)).resolves.toBe(expected);
   });
 

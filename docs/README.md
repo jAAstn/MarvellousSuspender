@@ -21,7 +21,7 @@ Dieses Verzeichnis existiert **nur im Fork** (nicht im Upstream) und ist damit k
 git fetch upstream && git checkout master && git merge --ff-only upstream/master
 git checkout testing-bevor-merging-zu-eigen-+-mast && git merge master
 grep -ro "\[FORK\]" src --include=*.js --include=*.html --include=*.css | grep -v gsCustomSuspend.js | wc -l   # Soll: 40 (Stand 12/2026)
-npm test                 # 45 Dateien / 612 Tests
+npm test                 # 45 Dateien / 602 Tests
 npx eslint --quiet src/js/gsCustomSuspend.js
 npm run lint:ci
 ```

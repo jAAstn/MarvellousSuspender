@@ -15,7 +15,7 @@ jedes Feature einen Test.
 **Entscheidung:** Vitest 5 als Dev-Dependency, `vitest.config.mjs` mit `environment: 'node'`,
 Setup `tests/setup/chrome-stub.js`, Tests unter `tests/`. Der Stub ist explizit und wirft bei
 nicht gestubbten APIs laut, statt still No-ops zu liefern. E2E bleibt mit eigener Config getrennt.
-**Konsequenzen:** 45 Dateien / 612 Tests, in ~2 s lauffähig. Neue Fork-Logik wird testbar
+**Konsequenzen:** 45 Dateien / 602 Tests, in ~2 s lauffähig. Neue Fork-Logik wird testbar
 zugeschnitten (reine Helfer statt DOM-in-IIFE), so wie `gsUtils.cleanUrlForDisplay()` für die
 URL-Anzeige. Konfliktfläche mit Upstream ist gering, weil nur `package.json` und neue Dateien
 betroffen sind. Die frühere Numeric-0-Abweichung ist mit der aktuellen Upstream-Semantik
@@ -25,7 +25,7 @@ geschlossen; die Suite ist vollständig grün.
 
 **Kontext:** `gsStorage.getOption()` las bei jedem Aufruf das komplette `gsSettings`-Objekt aus
 `chrome.storage.local` und klonte es; `calculateTabStatus()` und der Timer-Reset machten das
-zweistellig oft pro Tab-Wechsel. Zugleich waren unabhängige Prüfungen (offline, charging,
+zweistellig oft pro Tab-Wechsel. Zugleich waren unabhängige Prüfungen (offline,
 Whitelist, pinned …) bewusst sequenziell `await`-ed, obwohl sie nichts voneinander brauchen.
 **Entscheidung:** Ein pro Kontext geteiltes `settingsPromise` cacht den geladenen Zustand;
 `chrome.storage.onChanged` (Key `gsSettings`) invalidiert ihn. `getOption()` liest direkt aus dem
@@ -145,12 +145,11 @@ Upstream-Änderungen an `generateSuspendedUrl`/`getHashVariable` geprüft werden
 
 ## ADR-002 · Upstream-Helfer wiederverwenden statt duplizieren
 
-**Kontext:** Regex-/Substring-Matching existiert als `gsUtils.testForMatch()`; Battery-Logik in `tgs`.
+**Kontext:** Regex-/Substring-Matching existiert als `gsUtils.testForMatch()`; die Timeout-Logik in `tgs`.
 **Entscheidung:** `testPattern()` delegiert Regex+Substring an `testForMatch`, ergänzt nur Wildcard.
 Der Timer-Hook nimmt das **fertig berechnete** globale Timeout des Upstreams als Eingabe statt es neu zu berechnen.
 **Konsequenzen:** Verhalten bleibt konsistent zur Whitelist; Upstream-Fixes an `testForMatch` wirken automatisch.
-Ausnahme: `getEffectiveGlobalSuspendTime()` spiegelt die Battery-Logik fürs Popup (dort gibt es keine
-Upstream-Berechnung) – bei Upstream-Änderung an der Logik nachziehen.
+Das Popup liest `SUSPEND_TIME` direkt und übergibt den Wert an `resolveSuspendTime()`.
 
 ## ADR-001 · Ein Fork-Modul + markierte Ein-Zeilen-Hooks
 
@@ -159,4 +158,4 @@ Upstream-Berechnung) – bei Upstream-Änderung an der Logik nachziehen.
 **Entscheidung:** Alle Logik in `src/js/gsCustomSuspend.js`. Upstream-Dateien erhalten nur Aufrufe, jede Zeile
 mit `[FORK]`, Imports als letzte Zeile des Import-Blocks.
 **Konsequenzen:** `grep [FORK]` = vollständige Konflikt-Checkliste. Zyklische Imports (`gsUtils ↔ gsCustomSuspend`)
-sind unproblematisch, da nur zur Laufzeit aufgelöst (Upstream-Muster). Kleine Redundanz: `getEffectiveGlobalSuspendTime`.
+sind unproblematisch, da nur zur Laufzeit aufgelöst (Upstream-Muster).

@@ -22,42 +22,6 @@ import  { tgs }                   from './tgs.js';
   // runs once per browser session) now lives in gsUtils.js itself, so every context gets
   // it, not just this service worker.
 
-  // navigator.getBattery() is a Window-only API, unavailable in this service worker — the
-  // offscreen document runs offscreen.js in a real DOM context to read it instead, reporting
-  // charging-state changes back via the 'batteryStatus' message above. The document persists
-  // independently of SW recycling once created, but this runs on every wake (not just
-  // startupOnce, which is once per browser session) to self-heal if it's ever missing —
-  // hasDocument() keeps repeat calls cheap, and a concurrent createDocument() call from
-  // another SW wake is caught and ignored rather than treated as an error.
-  // chrome.offscreen.hasDocument() only exists from Chrome 150+, but manifest.json's
-  // minimum_chrome_version is 110 — on 110-149 calling it would throw and this function
-  // would never get past that line, silently disabling battery status on every supported
-  // version below 150. clients.matchAll() is a standard ServiceWorkerGlobalScope API
-  // available across the whole supported range, so it's used as the existence check there.
-  async function hasOffscreenDocument() {
-    if (typeof chrome.offscreen.hasDocument === 'function') {
-      return chrome.offscreen.hasDocument();
-    }
-    const matchedClients = await self.clients.matchAll();
-    return matchedClients.some((client) => client.url.endsWith('offscreen.html'));
-  }
-
-  async function ensureOffscreenDocument() {
-    if (!chrome.offscreen) return;
-    try {
-      if (await hasOffscreenDocument()) return;
-      await chrome.offscreen.createDocument({
-        url: 'offscreen.html',
-        reasons: ['BATTERY_STATUS'],
-        justification: 'Read charging state via navigator.getBattery(), unavailable in the service worker.',
-      });
-    }
-    catch (error) {
-      gsUtils.log('background', 'ensureOffscreenDocument', 'createDocument failed (likely a concurrent call)', error);
-    }
-  }
-  ensureOffscreenDocument();
-
   function startupOnce() {
     gsUtils.log('startupOnce');
     if (startupDone) return;
@@ -337,29 +301,6 @@ import  { tgs }                   from './tgs.js';
           }
           case 'fetchNewsFeed' : {
             gsNewsFeed.fetchAndCacheIfStale();
-            break;
-          }
-
-      // navigator.getBattery() doesn't work in this service worker (Window-only API), so
-      // offscreen.js reads it from an offscreen document and reports changes here instead.
-          case 'batteryStatus' : {
-            await tgs.setCharging(request.charging);
-            gsUtils.log('background', `isCharging: ${request.charging}`);
-            tgs.setIconStatusForActiveTab();
-        // Restart timers on all normal tabs: some may have been prevented from suspending
-        // while charging, or need to switch to/from the battery-specific timeout now.
-        // The value just stored is the one to decide on; reading it back cost a
-        // chrome.storage.session round trip for every battery change.
-            const [batterySpecificTimeout, ignoreCharging] = await Promise.all([
-              gsStorage.getOption(gsStorage.SUSPEND_TIME_ON_BATTERY),
-              gsStorage.getOption(gsStorage.IGNORE_WHEN_CHARGING),
-            ]);
-            if (
-              (request.charging === false && ignoreCharging) ||
-              batterySpecificTimeout !== ''
-            ) {
-              tgs.resetAutoSuspendTimerForAllTabs();
-            }
             break;
           }
 

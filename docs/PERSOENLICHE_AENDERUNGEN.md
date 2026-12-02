@@ -48,8 +48,6 @@ eine Regel pro Zeile im Format `PATTERN : MINUTES`.
 - `#` oder `//` am Zeilenanfang = Kommentar. Ungültige Zeilen werden stillschweigend ignoriert.
 - Reihenfolge = Priorität (erster Treffer gewinnt). Deshalb läuft die Liste **nicht** durch
   `gsUtils.cleanupWhitelist()` (das würde sortieren/deduplizieren).
-- Battery-Timeout (`SUSPEND_TIME_ON_BATTERY`, Upstream #252) wird respektiert: der Upstream berechnet
-  erst den effektiven globalen Wert, **dann** ersetzt der Fork ihn durch eine passende Regel.
 
 **Match-Typen** (in dieser Reihenfolge, implementiert in `gsCustomSuspend.testPattern()`):
 1. Regex: `/pattern/` → `gsUtils.testForMatch()` (gleiche Semantik wie Whitelist)
@@ -65,11 +63,10 @@ eine Regel pro Zeile im Format `PATTERN : MINUTES`.
 | `getCustomSuspendMinutesForUrl(rules, url)` | erste passende Regel oder `null` |
 | `getCustomSuspendRules()` | liest + parst (memoisiert auf Rohtext) |
 | `resolveSuspendTime(url, globalSuspendTime)` | **zentraler Einstieg** → `{ minutes, isCustom }` |
-| `getEffectiveGlobalSuspendTime(isCharging)` | spiegelt Upstream-Logik (AC/Battery) für Kontexte ohne eigene Berechnung (Popup) |
 | `formatSuspendTimeDetail(info)` | Popup-Text „Will suspend after …“ |
 
 **Hooks:**
-- `tgs.resetAutoSuspendTimerForTab()` – nach der Battery-Berechnung:
+- `tgs.resetAutoSuspendTimerForTab()` – nach der Timeout-Berechnung:
   `suspendTime = (await gsCustomSuspend.resolveSuspendTime(tab.url, suspendTime)).minutes;`
 - `tgs.calculateTabStatus()` – `effectiveSuspendTime === '0'` ersetzt durch `resolveSuspendTime(...).minutes === 0`
   → eine Regel kann ein globales „Never“ aufheben **oder** mit `0` ein „Never“ nur für diese URL erzwingen.
@@ -335,13 +332,13 @@ bewusst **nicht** `[FORK]`-markiert: Es sind Upstream-Optimierungen, die auch do
   das komplette Objekt pro Eigenschaft; nur echte Objektwerte werden geklont. Der Cache wird
   über `chrome.storage.onChanged` invalidiert.
 - **`tgs.js`** – unabhängige `getOption`/Schutz-Prüfungen laufen parallel, die
-  Auswertungsreihenfolge von `calculateTabStatus()` bleibt gleich; `isCharging()` wird einmal
-  gelesen; Timer-Reset für alle Tabs in 10er-Blöcken.
+  Auswertungsreihenfolge von `calculateTabStatus()` bleibt gleich; Timer-Reset für alle Tabs in
+  10er-Blöcken.
 - **`gsTabSuspendManager.js`** – Capture-Optionen und Eligibility-Reads parallel;
   `isCanvasVisible()` sampelt eine 32×32-Downscale statt das ganze Canvas zurückzulesen.
 - **Weitere** – `gsSession.js` (Session-ID gemerkt), `gsBackup.js` (Device-ID pro Kontext),
   `gsFavicon.js` (parallele Fingerprints), `gsPrecapture.js`, `gsTabDiscardManager.js`,
-  `background.js` (Battery-Handler), `options.js` (rAF-gebündelter Scroll-Handler).
+  `background.js`, `options.js` (rAF-gebündelter Scroll-Handler).
 
 Mikrobenchmarks für den Cache-Pfad und `getOption()` wurden lokal ausgeführt; die Werte sind
 maschinen- und laufzeitabhängig und deshalb **nicht** als Zusage dokumentiert.
@@ -355,13 +352,13 @@ Seit dem 27./28.10.2026 gibt es eine echte Suite statt Nur-Smoke-Test:
 - `vitest.config.mjs`: `environment: 'node'`, `tests/**/*.test.js`, Setup
   `tests/setup/chrome-stub.js`. Der Stub implementiert nur die APIs, die die Module beim Laden
   und in den Tests wirklich anfassen; alles andere bleibt absichtlich `undefined`.
-- **45 Dateien, 612 Tests, alle grün**, Schwerpunkt: Suspended-URL-Format, Whitelist-/Listen-Caches,
+- **45 Dateien, 602 Tests, alle grün**, Schwerpunkt: Suspended-URL-Format, Whitelist-/Listen-Caches,
   Queue, Session-Restore, Suspension-Eligibility, Kontextmenü, Storage-Optionen, Hot-Path-Caches.
 - **E2E:** `tests/e2e/` (`npm run test:e2e`), 42 Tests in Chrome for Testing 157, nicht Teil
   von `npm test`; zuletzt 42/42 grün inklusive Reload-Unsuspend, Platzhalter-History und
   Custom-0-Popup.
-- **Lint:** `npm run lint:ci` grün mit 849 Baseline-Einträgen; der rohe `npm run lint` bleibt
-  mit 119 Errors/757 Warnungen als Upstream-Backlog rot.
+- **Lint:** `npm run lint:ci` grün mit 841 Baseline-Einträgen; der rohe `npm run lint` bleibt
+  mit 115 Errors/753 Warnungen als Upstream-Backlog rot.
 
 ---
 

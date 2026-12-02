@@ -53,7 +53,7 @@ nächsten Release den fehlenden Upstream-Commit einmergen (siehe [UPSTREAM_UPDAT
 ## Umgebung
 
 - Windows 11, Git Bash. Node + npm vorhanden (`node_modules` installiert).
-- Test-Suite: Vitest in Node (`npm test`, 45 Dateien / 612 Tests) mit Chrome-API-Stub unter
+- Test-Suite: Vitest in Node (`npm test`, 45 Dateien / 602 Tests) mit Chrome-API-Stub unter
   `tests/setup/chrome-stub.js`; separater Chrome-for-Testing-E2E-Lauf (`npm run test:e2e`, 42 Tests).
 - Sichtbare UI-Änderungen brauchen weiterhin den Handtest im Unpacked-Profil nach
   [TESTING.md](TESTING.md); der E2E-Lauf ersetzt ihn nicht.

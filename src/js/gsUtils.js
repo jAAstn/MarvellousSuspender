@@ -315,7 +315,6 @@ export const gsUtils = {
   STATUS_GROUPED_TAB    : 'groupedTab',
   STATUS_TAB_GROUP      : 'tabGroup',
   STATUS_WHITELISTED    : 'whitelisted',
-  STATUS_CHARGING       : 'charging',
   STATUS_NOCONNECTIVITY : 'noConnectivity',
   STATUS_UNKNOWN        : 'unknown',
 
@@ -840,8 +839,8 @@ export const gsUtils = {
 
   // URLs on this list always suspend after the normal timeout, bypassing the pinned/
   // audible/form-input protections that would otherwise keep them open (#103). Global
-  // protections (offline, charging, "never suspend") and an explicit per-tab pause are
-  // still respected, this only overrides the passive/automatic ones.
+  // protections (offline, "never suspend") and an explicit per-tab pause are still
+  // respected, this only overrides the passive/automatic ones.
   checkAlwaysSuspendList: async (url) => {
     const list = await gsStorage.getOption(gsStorage.ALWAYS_SUSPEND_LIST);
     return gsUtils.checkSpecificAlwaysSuspendList(url, list);
@@ -1633,14 +1632,12 @@ export const gsUtils = {
           const updateSuspendTime =
             changedSettingKeys.includes(gsStorage.SUSPEND_TIME) ||
             changedSettingKeys.includes(gsStorage.CUSTOM_SUSPEND_TIMES) || // [FORK]
-            (changedSettingKeys.includes(gsStorage.SUSPEND_TIME_ON_BATTERY) && (await tgs.isCharging()) === false) ||
             (changedSettingKeys.includes(gsStorage.IGNORE_ACTIVE_TABS) && tab.active) ||
             (changedSettingKeys.includes(gsStorage.IGNORE_PINNED) && !settings[gsStorage.IGNORE_PINNED] && tab.pinned) ||
             (changedSettingKeys.includes(gsStorage.IGNORE_AUDIO) && !settings[gsStorage.IGNORE_AUDIO] && tab.audible) ||
             (changedSettingKeys.includes(gsStorage.IGNORE_APP_WINDOWS) && !settings[gsStorage.IGNORE_APP_WINDOWS] && await gsUtils.isTabInAppWindow(tab)) ||
             (changedSettingKeys.includes(gsStorage.IGNORE_GROUPED_TABS) && !settings[gsStorage.IGNORE_GROUPED_TABS] && gsUtils.isTabInGroup(tab)) ||
             (changedSettingKeys.includes(gsStorage.IGNORE_WHEN_OFFLINE) && !settings[gsStorage.IGNORE_WHEN_OFFLINE] && !navigator.onLine) ||
-            (changedSettingKeys.includes(gsStorage.IGNORE_WHEN_CHARGING) && !settings[gsStorage.IGNORE_WHEN_CHARGING] && await tgs.isCharging()) ||
             (changedSettingKeys.includes(gsStorage.WHITELIST) &&
               ( gsUtils.checkSpecificWhiteList(tab.url, oldValueBySettingKey[gsStorage.WHITELIST]) &&
                !gsUtils.checkSpecificWhiteList(tab.url, newValueBySettingKey[gsStorage.WHITELIST])

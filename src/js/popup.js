@@ -125,7 +125,7 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
     if (!tab || !tab.url) {
       return '';
     }
-    const globalTime = await gsCustomSuspend.getEffectiveGlobalSuspendTime(await tgs.isCharging());
+    const globalTime = String((await gsStorage.getOption(gsStorage.SUSPEND_TIME)) ?? '');
     const info       = await gsCustomSuspend.resolveSuspendTime(tab.url, globalTime);
     if (status === gsUtils.STATUS_NEVER) {
       return gsCustomSuspend.isCustomNever(info)
@@ -191,9 +191,6 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
     } else if (status === gsUtils.STATUS_NOCONNECTIVITY) {
       statusDetail = gsUtils.getMessage('js_popup_no_connectivity');
       //    statusIconClass = 'fa fa-plane';
-    } else if (status === gsUtils.STATUS_CHARGING) {
-      statusDetail = gsUtils.getMessage('js_popup_charging');
-      //    statusIconClass = 'fa fa-plug';
     } else if (status === gsUtils.STATUS_BLOCKED_FILE) {
       statusDetail = gsUtils.getMessage('js_popup_blockedFile');
       statusLink   = gsUtils.getMessage('js_popup_blockedFile_enable');

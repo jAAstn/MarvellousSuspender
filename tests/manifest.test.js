@@ -4,6 +4,12 @@ import { readFileSync } from 'node:fs';
 const manifest = JSON.parse(readFileSync(new URL('../src/manifest.json', import.meta.url), 'utf8'));
 const csp = manifest.content_security_policy.extension_pages;
 
+describe('manifest.json permissions', () => {
+  it('does not bring back the removed offscreen permission', () => {
+    expect(manifest.permissions).not.toContain('offscreen');
+  });
+});
+
 describe('manifest.json content security policy', () => {
   it('forbids framing extension pages', () => {
     expect(csp).toMatch(/(^|;)\s*frame-ancestors 'none'\s*(;|$)/);

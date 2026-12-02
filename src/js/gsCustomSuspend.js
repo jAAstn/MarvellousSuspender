@@ -148,11 +148,10 @@ export const gsCustomSuspend = (() => {
 
   /**
    * Zentrale Auflösung: nimmt das bereits vom Upstream berechnete globale
-   * Timeout (inkl. Battery-Override) und ersetzt es durch eine Custom-Regel,
-   * falls eine greift.
+   * Timeout und ersetzt es durch eine Custom-Regel, falls eine greift.
    *
    * @param   {string | undefined}  url
-   * @param   {string | number}     globalSuspendTime  Wert aus SUSPEND_TIME(_ON_BATTERY)
+   * @param   {string | number}     globalSuspendTime  Wert aus SUSPEND_TIME
    * @returns {Promise<SuspendTimeInfo>}
    */
   async function resolveSuspendTime(url, globalSuspendTime) {
@@ -165,26 +164,6 @@ export const gsCustomSuspend = (() => {
     }
     const custom = getCustomSuspendMinutesForUrl(rulesFromRaw(raw), url);
     return custom !== null ? { minutes: custom, isCustom: true } : fallback;
-  }
-
-  /**
-   * Spiegelt die Upstream-Logik aus tgs.resetAutoSuspendTimerForTab(), damit
-   * Kontexte ohne eigene Berechnung (z. B. das Popup) den effektiven globalen
-   * Wert bekommen. `isCharging === false` ist der einzige Zustand, in dem der
-   * Battery-Wert gilt (undefined = unbekannt → kein Override).
-   *
-   * @param   {boolean | undefined} isCharging
-   * @returns {Promise<string>}
-   */
-  async function getEffectiveGlobalSuspendTime(isCharging) {
-    let suspendTime = await gsStorage.getOption(gsStorage.SUSPEND_TIME);
-    if (isCharging === false) {
-      const onBattery = await gsStorage.getOption(gsStorage.SUSPEND_TIME_ON_BATTERY);
-      if (onBattery !== '') {
-        suspendTime = onBattery;
-      }
-    }
-    return String(suspendTime ?? '');
   }
 
   /**
@@ -347,7 +326,6 @@ export const gsCustomSuspend = (() => {
     getCustomSuspendMinutesForUrl,
     getCustomSuspendRules,
     resolveSuspendTime,
-    getEffectiveGlobalSuspendTime,
     isCustomNever,
     formatSuspendTimeDetail,
     // 2
