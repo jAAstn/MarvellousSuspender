@@ -41,6 +41,23 @@
 - `npm test`: **57 Dateien / 668 Tests**, alle grün; `npm run lint:ci` grün (842 Baseline);
   `npx grunt zip` baut `build/zip/tms-9.1.0.4.zip` (1.807.455 B). E2E 42/42.
 
+### Wellen-Checkpoints
+
+Jeder Commit wurde einzeln mit `git checkout <sha>` ausgecheckt und dort mit `npm test` und
+`npx grunt zip` geprüft (jeweils Exit 0, sauberer Arbeitsbaum):
+
+| Welle | Commit | Schritte | Tests |
+|---|---|---|---|
+| 0 – WebP | `ccc7ac06` | 0 | 46 Dateien / 610 Tests |
+| 1 – Grundlage | `1dac27c0` | 1–3 | 49 Dateien / 629 Tests |
+| 2 – Auffindbarkeit/Hot Paths | `137ded6d` | 4–6 | 54 Dateien / 652 Tests |
+| 3 – Pause/History | `a024dc20` | 7–8 | 57 Dateien / 667 Tests |
+| 4 – I5 | `a014412b` | 9 | 57 Dateien / 668 Tests |
+
+Der finale 9.1.0.4-Stand hat 57 Dateien / 668 Tests. Schritt 10 bleibt
+unimplementiert (Permission-Issue); die fünf Wellen-Commits enthalten nur die Änderungen
+iher jeweiligen Schritte.
+
 ---
 
 ## [Fork] 2026-12-02 (14) — Battery-Unterstützung entfernt
