@@ -103,10 +103,14 @@ Unverändert offen.
 
 ## F. Kleine Upstream-Beobachtungen (🅄, nur melden)
 
-1. `removeTabHistoryForUnsuspendedTab()` (tgs.js) löscht per `getVisits().pop()`-Heuristik den
+1. `removeTabHistoryForUnsuspendedTab()` (tgs.js) löschte per `getVisits().pop()`-Heuristik den
    vorletzten Besuch der Original-URL – der Kommentar im Code gibt selbst zu, dass das bei
-   Mehrfachbesuchen falsch löscht. Sicherer: `visitTime` beim Suspend im Tab-State merken und
-   exakt diesen Range löschen.
+   Mehrfachbesuchen falsch löscht. **Behoben am 01.12.2026:** Der neueste `visitTime` für die
+   URL wird beim Suspend im Tab-State festgehalten und nach `chrome.tabs.update` gezielt per
+   `deleteRange` entfernt; alte Zustände fallen auf den neuesten Visit beim Unsuspend zurück.
+   Chrome verbindet keinen Visit mit einem Tab, daher kann ein Besuch eines anderen Tabs
+   zwischen Seitenladen und Suspend weiterhin der aufgezeichnete sein. Der E2E-Test prüft
+   Scroll, `autoDiscardable`, alten und neuen Visit sowie einen zweiten Tab auf derselben URL.
 2. `options.js` referenzierte früher `setAutoBackupOptionsVisibility`,
    `setDriveDestinationVisibility`, `updateDriveAuthUI` ohne Definition (ESLint `no-undef`).
    **Status unklar/nicht erneut geprüft** – bei der nächsten Runde gegen den aktuellen Code

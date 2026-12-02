@@ -77,8 +77,10 @@ export function createChromeStub() {
     },
     history: {
       // gsCustomSuspend removes the suspended page from the browser history right
-      // after suspending; the tests below only need the call to settle.
+      // after suspending; unsuspendTab names the pre-suspension visit by its time.
       deleteUrl: async () => {},
+      getVisits: (query, callback) => callback([]),
+      deleteRange: (range, callback) => callback(),
     },
     tabs: {
       onUpdated: event(),

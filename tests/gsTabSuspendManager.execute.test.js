@@ -119,22 +119,33 @@ describe('executeTabSuspension', () => {
   // STATE_INITIALISE_SUSPENDED_TAB is written before isStillCurrent() is asked, and nothing
   // clears it on the cancelled path.
   it('resolves false without navigating when the job is no longer current, leaving the initialise flag set (oddity: see comment)', async () => {
-    const setState = vi.spyOn(tgs, 'setTabStatePropForTabId');
+    const captureState = vi.spyOn(tgs, 'captureOriginalUrlVisitForSuspension');
     const isStillCurrent = vi.fn(() => false);
     await expect(execute(makeTab(), GIVEN_SUSPENDED_URL, isStillCurrent)).resolves.toBe(false);
     expect(chrome.tabs.update).not.toHaveBeenCalled();
     expect(isStillCurrent).toHaveBeenCalledTimes(1);
-    expect(setState).toHaveBeenCalledWith(5, tgs.STATE_INITIALISE_SUSPENDED_TAB, true);
-    expect(setState.mock.invocationCallOrder[0]).toBeLessThan(isStillCurrent.mock.invocationCallOrder[0]);
+    expect(captureState).toHaveBeenCalledTimes(1);
+    expect(captureState.mock.invocationCallOrder[0]).toBeLessThan(isStillCurrent.mock.invocationCallOrder[0]);
     await expect(initialiseFlag(5)).resolves.toBe(true);
   });
 
   it('asks isStillCurrent after the state write and before the navigation', async () => {
-    const setState = vi.spyOn(tgs, 'setTabStatePropForTabId');
+    const captureState = vi.spyOn(tgs, 'captureOriginalUrlVisitForSuspension');
     const isStillCurrent = vi.fn(() => true);
     await expect(execute(makeTab(), GIVEN_SUSPENDED_URL, isStillCurrent)).resolves.toBe(true);
-    expect(setState.mock.invocationCallOrder[0]).toBeLessThan(isStillCurrent.mock.invocationCallOrder[0]);
+    expect(captureState.mock.invocationCallOrder[0]).toBeLessThan(isStillCurrent.mock.invocationCallOrder[0]);
     expect(isStillCurrent.mock.invocationCallOrder[0]).toBeLessThan(chrome.tabs.update.mock.invocationCallOrder[0]);
+  });
+
+  it('records the latest original-url visit time with the suspension state', async () => {
+    chrome.history.getVisits = vi.fn((query, callback) => callback([
+      { visitTime: 111 },
+      { visitTime: 222 },
+    ]));
+
+    await execute(makeTab(), GIVEN_SUSPENDED_URL);
+
+    await expect(tgs.getTabStatePropForTabId(5, tgs.STATE_ORIGINAL_URL_VISIT_TIME)).resolves.toBe(222);
   });
 
   // The success test is `updatedTab !== null`, and chrome hands back undefined, not null,
@@ -158,8 +169,8 @@ describe('executeTabSuspension', () => {
     expect(warn).toHaveBeenCalledWith(
       5,
       'tgs',
-      'setTabStatePropForTabId',
-      "Failed to persist tab state 'initialiseSuspendedTab'",
+      'captureOriginalUrlVisitForSuspension',
+      'Failed to save tab state; continuing',
       expect.any(Error),
     );
   });

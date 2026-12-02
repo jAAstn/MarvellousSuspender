@@ -28,9 +28,11 @@ export const tgs = (function() {
   const STATE_INITIALISE_SUSPENDED_TAB = 'initialiseSuspendedTab';
   const STATE_UNLOADED_URL = 'unloadedUrl';
   const STATE_HISTORY_URL_TO_REMOVE = 'historyUrlToRemove';
+  const STATE_ORIGINAL_URL_VISIT_TIME = 'originalUrlVisitTime';
   const STATE_SET_AUTODISCARDABLE = 'setAutodiscardable';
   const STATE_SUSPEND_REASON = 'suspendReason'; // 1=auto-suspend, 2=manual-suspend, 3=discarded
   const STATE_SCROLL_POS = 'scrollPos';
+  const HISTORY_TIMEOUT_MS = 1000;
 
   const focusDelay = 500;
 
@@ -1003,9 +1005,12 @@ export const tgs = (function() {
     }
   }
 
-  async function tryUpdateTabState(tabId, patch, context) {
+  async function tryUpdateTabState(tabId, patch, context, existingState) {
     try {
-      return await updateTabState(tabId, patch);
+      const state = existingState ?? ((await getTabStateForTabId(tabId)) || {});
+      Object.assign(state, patch);
+      await gsStorage.saveTabState(tabId, state);
+      return state;
     }
     catch (error) {
       gsUtils.warning(tabId, 'tgs', context, 'Failed to save tab state; continuing', error);
@@ -1037,6 +1042,17 @@ export const tgs = (function() {
     const dontRestoreScrollPos = await gsStorage.getOption(gsStorage.IGNORE_SCROLL_POS);
     const scrollPosition = dontRestoreScrollPos ? 'top' : gsUtils.getSuspendedScrollPosition(tab.url);
     const originalUrl = gsUtils.getOriginalUrl(tab.url);
+    // The state contains the visit recorded at suspension. Read it once here and hand it
+    // to the update below, so unsuspend still costs one session read and one write.
+    const existingState = await getTabStateForTabId(tab.id).then(
+      (state) => state || {},
+      (error) => {
+        gsUtils.warning(tab.id, 'tgs', 'unsuspendTab', 'Failed to read tab state; continuing', error);
+        return null;
+      },
+    );
+    const historyVisitTime = getRecordedHistoryVisitTime(existingState)
+      ?? (originalUrl ? await getLatestHistoryVisitTime(tab.id, originalUrl) : null);
 
     // One read and one awaited write for all three properties. Each property used to
     // read-modify-write the same session cell, so the three writes could also race each
@@ -1054,7 +1070,7 @@ export const tgs = (function() {
     // the action the user asked for. The old fire-and-forget write could not reject here
     // at all; now that it is awaited, keep the same user-visible outcome and log the
     // persistence failure instead.
-    await tryUpdateTabState(tab.id, statePatch, 'unsuspendTab');
+    await tryUpdateTabState(tab.id, statePatch, 'unsuspendTab', existingState ?? undefined);
 
     if (originalUrl) {
       // NOTE: Temporarily disable autoDiscardable, as there seems to be a bug
@@ -1063,6 +1079,9 @@ export const tgs = (function() {
       // has reloaded via the STATE_SET_AUTODISCARDABLE flag.
       gsUtils.log(tab.id, 'Unsuspending tab via chrome.tabs.update');
       await chrome.tabs.update(tab.id, { url: originalUrl, autoDiscardable: false });
+      if (historyVisitTime !== null) {
+        await removeHistoryVisitAt(tab.id, historyVisitTime);
+      }
       return;
     }
 
@@ -1227,25 +1246,87 @@ export const tgs = (function() {
     }
   }
 
-  function removeTabHistoryForUnsuspendedTab(suspendedUrl) {
-    chrome.history.deleteUrl({ url: suspendedUrl });
-    const originalUrl = gsUtils.getOriginalUrl(suspendedUrl);
-    chrome.history.getVisits({ url: originalUrl }, (visits) => {
-      //assume history entry will be the second to latest one (latest one is the currently visible page)
-      //NOTE: this will break if the same url has been visited by another tab more recently than the
-      //suspended tab (pre suspension)
-      // const latestVisit = visits.pop();
-      const previousVisit = visits.pop();
-      if (previousVisit) {
-        chrome.history.deleteRange(
-          {
-            startTime : (previousVisit.visitTime ?? 0) - 0.1,
-            endTime   : (previousVisit.visitTime ?? 0) + 0.1,
-          },
-          () => {},
-        );
+  // Capture the newest visit for the tab's url at suspension, before chrome.tabs.update
+  // replaces it. Looking it up at unsuspend instead is not the same thing: another tab
+  // can visit the same url while this one is suspended, and that visit would then be the
+  // newest one. Chrome's history API does not associate a visit with a tab, so a visit
+  // from another tab after this page loaded but before it was suspended can still win;
+  // recording before the suspension navigation removes the common post-suspension race.
+  // Stored with STATE_INITIALISE_SUSPENDED_TAB in one write; unsuspend falls back to the
+  // newest visit for legacy state written before this property existed.
+  async function captureOriginalUrlVisitForSuspension(tab) {
+    const visitTime = await getLatestHistoryVisitTime(tab.id, tab.url);
+    const patch = { [STATE_INITIALISE_SUSPENDED_TAB]: true };
+    if (visitTime !== null) {
+      patch[STATE_ORIGINAL_URL_VISIT_TIME] = visitTime;
+    }
+    await tryUpdateTabState(tab.id, patch, 'captureOriginalUrlVisitForSuspension');
+  }
+
+  function getRecordedHistoryVisitTime(state) {
+    const visitTime = state?.[STATE_ORIGINAL_URL_VISIT_TIME];
+    return typeof visitTime === 'number' && Number.isFinite(visitTime) ? visitTime : null;
+  }
+
+  function getLatestHistoryVisitTime(tabId, url) {
+    const lookup = new Promise((resolve) => {
+      try {
+        chrome.history.getVisits({ url }, (visits) => {
+          try {
+            if (chrome.runtime.lastError) {
+              gsUtils.warning(tabId, 'tgs', 'getLatestHistoryVisitTime', chrome.runtime.lastError);
+              resolve(null);
+              return;
+            }
+            const latest = (visits ?? []).reduce((newest, visit) => (
+              !newest || visit.visitTime > newest.visitTime ? visit : newest
+            ), null);
+            resolve(latest?.visitTime ?? null);
+          }
+          catch (error) {
+            gsUtils.warning(tabId, 'tgs', 'getLatestHistoryVisitTime', 'Failed to read visits', error);
+            resolve(null);
+          }
+        });
+      }
+      catch (error) {
+        gsUtils.warning(tabId, 'tgs', 'getLatestHistoryVisitTime', 'Failed to read visits', error);
+        resolve(null);
       }
     });
+    return gsUtils.withTimeout(lookup, HISTORY_TIMEOUT_MS, () => {
+      gsUtils.warning(tabId, 'tgs', 'getLatestHistoryVisitTime', 'History lookup timed out');
+      return null;
+    });
+  }
+
+  function removeHistoryVisitAt(tabId, visitTime) {
+    const cleanup = new Promise((resolve) => {
+      try {
+        chrome.history.deleteRange({
+          startTime: visitTime - 1,
+          endTime: visitTime + 1,
+        }, () => {
+          if (chrome.runtime.lastError) {
+            gsUtils.warning(tabId, 'tgs', 'removeHistoryVisitAt', chrome.runtime.lastError);
+          }
+          resolve();
+        });
+      }
+      catch (error) {
+        gsUtils.warning(tabId, 'tgs', 'removeHistoryVisitAt', 'Failed to remove visit', error);
+        resolve();
+      }
+    });
+    return gsUtils.withTimeout(cleanup, HISTORY_TIMEOUT_MS, () => {
+      gsUtils.warning(tabId, 'tgs', 'removeHistoryVisitAt', 'History cleanup timed out');
+    });
+  }
+
+  // The suspended url is still removed on complete: unlike the original url's visit,
+  // that entry can be retried there because it is not replaced by a new navigation.
+  function removeTabHistoryForUnsuspendedTab(suspendedUrl) {
+    chrome.history.deleteUrl({ url: suspendedUrl });
   }
 
   async function initialiseTabContentScript(tab, isTempWhitelist, scrollPos) {
@@ -1432,7 +1513,21 @@ export const tgs = (function() {
     const tabState = await getTabStateForTabId(tab.id);
     const unloadedUrl = tabState?.[STATE_UNLOADED_URL];
     const disableUnsuspendOnReload = tabState?.[STATE_DISABLE_UNSUSPEND_ON_RELOAD];
+    const originalUrlVisitTime = tabState?.[STATE_ORIGINAL_URL_VISIT_TIME];
     await deleteTabStateForTabId(tab.id);
+    // The suspension state is normally removed once the placeholder has loaded. The
+    // visit time must outlive that cleanup until unsuspend; without it, unsuspend would
+    // fall back to the newest visit for this url, which may belong to another tab.
+    if (typeof originalUrlVisitTime === 'number' && Number.isFinite(originalUrlVisitTime)) {
+      try {
+        await gsStorage.saveTabState(tab.id, {
+          [STATE_ORIGINAL_URL_VISIT_TIME]: originalUrlVisitTime,
+        });
+      }
+      catch (error) {
+        gsUtils.warning(tab.id, 'tgs', 'initialiseSuspendedTab', 'Failed to keep history visit', error);
+      }
+    }
 
     if (await isCurrentFocusedTab(tab)) {
       setIconStatus(gsUtils.STATUS_SUSPENDED, tab.id);
@@ -2444,6 +2539,7 @@ export const tgs = (function() {
     STATE_UNLOADED_URL,
     STATE_INITIALISE_SUSPENDED_TAB,
     STATE_HISTORY_URL_TO_REMOVE,
+    STATE_ORIGINAL_URL_VISIT_TIME,
     STATE_TEMP_WHITELIST_ON_RELOAD,
     STATE_DISABLE_UNSUSPEND_ON_RELOAD,
     STATE_SET_AUTODISCARDABLE,
@@ -2452,6 +2548,7 @@ export const tgs = (function() {
     getTabStatePropForTabId,
     setTabStatePropForTabId,
     updateTabState,
+    captureOriginalUrlVisitForSuspension,
 
     initialiseTabContentScript,
     rebuildContextMenu,

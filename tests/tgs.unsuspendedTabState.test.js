@@ -67,8 +67,6 @@ afterEach(() => {
   delete chrome.alarms.create;
   delete chrome.tabs.sendMessage;
   chrome.history.deleteUrl = baseHistoryDeleteUrl;
-  delete chrome.history.getVisits;
-  delete chrome.history.deleteRange;
 });
 
 describe('tgs.handleUnsuspendedTabStateChanged on status complete', () => {
@@ -109,19 +107,9 @@ describe('tgs.handleUnsuspendedTabStateChanged on status complete', () => {
       setAutodiscardable: false,
     });
     chrome.history.deleteUrl = vi.fn(async () => {});
-    chrome.history.getVisits = vi.fn((query, callback) => callback([{ visitTime: 1234567890 }]));
-    chrome.history.deleteRange = vi.fn(async () => {});
 
     await tgs.handleUnsuspendedTabStateChanged(tab, { status: 'complete' });
 
     expect(chrome.history.deleteUrl).toHaveBeenCalledWith({ url: SUSPENDED_URL });
-    expect(chrome.history.getVisits).toHaveBeenCalledWith(
-      { url: 'https://example.com/page' },
-      expect.any(Function),
-    );
-    expect(chrome.history.deleteRange).toHaveBeenCalledWith(
-      { startTime: 1234567889.9, endTime: 1234567890.1 },
-      expect.any(Function),
-    );
   });
 });

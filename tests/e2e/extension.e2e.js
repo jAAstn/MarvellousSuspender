@@ -28,6 +28,10 @@ let openTabs = [];
 
 const placeholder = (uri, title = 'Fixture') => `${base}suspended.html#ttl=${encodeURIComponent(title)}&pos=0&uri=${uri}`;
 const isPlaceholder = (url) => url.startsWith(`${base}suspended.html`);
+const historyVisits = (sessionId, url) => cdp.evaluate(
+  sessionId,
+  `chrome.history.getVisits({ url: ${JSON.stringify(url)} })`,
+);
 
 // Every tab a test opens is closed after it, passed or failed: see afterEach.
 async function openTab(url, options) {
@@ -227,6 +231,125 @@ describe('suspending and unsuspending', () => {
     await cdp.click(sessionId, '#suspendedMsg');
     await cdp.waitForUrl(tab.targetId, 'the tab to be unsuspended', (url) => url === server.url('page.html'));
 
+  });
+
+  it('restores scroll and autoDiscardable and cleans up both history entries', async () => {
+    const pageUrl = server.url('tall.html');
+    const page = await openPage('tall.html');
+    const sender = await openExtensionPage('about.html', { background: true });
+    const [tab] = await cdp.evaluate(sender.sessionId, `chrome.tabs.query({ url: ${JSON.stringify(pageUrl)} })`);
+    if (!tab) throw new Error('The tall fixture tab was not found');
+
+    const initialVisits = await waitFor('the tall page history visit', async () => {
+      const visits = await historyVisits(sender.sessionId, pageUrl);
+      return visits.length ? visits : undefined;
+    });
+    const initialVisit = initialVisits.reduce((latest, visit) => (
+      !latest || visit.visitTime > latest.visitTime ? visit : latest
+    ), null);
+
+    await cdp.evaluate(page.sessionId, 'window.scrollTo(0, 1000); true');
+    await waitFor('the tall page to scroll to 1000', () => cdp.evaluate(
+      page.sessionId,
+      'Math.abs(window.scrollY - 1000) <= 2 ? window.scrollY : undefined',
+    ));
+    await waitFor('the content script scroll position', () => cdp.evaluate(
+      sender.sessionId,
+      `chrome.tabs.sendMessage(${tab.id}, { action: 'requestInfo' }).then((info) => (
+        info && Math.abs(Number(info.scrollPos) - 1000) <= 2 ? info : undefined
+      ))`,
+    ));
+
+    await cdp.activate(page);
+    await cdp.evaluate(sender.sessionId, 'chrome.runtime.sendMessage({ action: "suspendOne" }).then(() => true)');
+    const suspended = await cdp.waitForUrl(
+      page.targetId,
+      'the tall tab to suspend',
+      (url) => url.startsWith(`${base}suspended.html`),
+    );
+    expect(suspended).toContain('pos=1000');
+
+    const suspendedTab = await cdp.evaluate(sender.sessionId, `chrome.tabs.get(${tab.id})`);
+    expect(suspendedTab.autoDiscardable).toBe(true);
+
+    // A second tab on the same url must not become the visit that gets removed: the
+    // suspension records the first tab's visit time before this one exists.
+    const secondPage = await openPage('tall.html');
+    const secondVisit = await waitFor('the second tall page history visit', async () => {
+      const visits = await historyVisits(sender.sessionId, pageUrl);
+      const latest = visits.reduce((newest, visit) => (
+        !newest || visit.visitTime > newest.visitTime ? visit : newest
+      ), null);
+      return latest && latest.visitId !== initialVisit.visitId ? latest : undefined;
+    });
+    expect(secondPage.targetId).not.toBe(page.targetId);
+
+    await cdp.evaluate(sender.sessionId, `(() => {
+      globalThis.__e2eAutoDiscardableChanges = [];
+      chrome.tabs.onUpdated.addListener((id, changeInfo) => {
+        if (id === ${tab.id} && changeInfo.autoDiscardable !== undefined) {
+          globalThis.__e2eAutoDiscardableChanges.push(changeInfo.autoDiscardable);
+        }
+      });
+      return true;
+    })()`);
+
+    const placeholderSession = await cdp.attach(page.targetId);
+    await waitFor('the tall placeholder to be ready', () => cdp.evaluate(placeholderSession, PLACEHOLDER_READY));
+    await cdp.activate(page);
+    await cdp.click(placeholderSession, '#suspendedMsg');
+    await cdp.waitForUrl(page.targetId, 'the tall tab to unsuspend', (url) => url === pageUrl);
+
+    const restoredSession = await cdp.attach(page.targetId);
+    await waitFor('the tall page to finish restoring', () => cdp.evaluate(
+      restoredSession,
+      'document.readyState === "complete"',
+    ));
+    expect(await waitFor('the restored scroll position', () => cdp.evaluate(
+      restoredSession,
+      'Math.abs(window.scrollY - 1000) <= 2 ? window.scrollY : undefined',
+    ))).toBe(1000);
+
+    const restoredTab = await waitFor('autoDiscardable to return', () => cdp.evaluate(
+      sender.sessionId,
+      `chrome.tabs.get(${tab.id}).then((current) => (current.autoDiscardable ? current : undefined))`,
+    ));
+    expect(restoredTab.autoDiscardable).toBe(true);
+    const autoDiscardableChanges = await cdp.evaluate(
+      sender.sessionId,
+      'globalThis.__e2eAutoDiscardableChanges',
+    );
+    expect(autoDiscardableChanges).toContain(false);
+    expect(autoDiscardableChanges).toContain(true);
+
+    const history = await waitFor('both history entries to be cleaned up', async () => {
+      const [originalVisits, suspendedVisits] = await Promise.all([
+        historyVisits(sender.sessionId, pageUrl),
+        historyVisits(sender.sessionId, suspended),
+      ]);
+      const oldVisitStillThere = originalVisits.some(
+        ({ visitId }) => visitId === initialVisit.visitId,
+      );
+      const secondVisitStillThere = originalVisits.some(
+        ({ visitId }) => visitId === secondVisit.visitId,
+      );
+      // With the old and second-tab visits accounted for, the one remaining id is the
+      // reload. Do not compare visitTime: Chrome's ordering is not what this test is about.
+      const reloadVisit = originalVisits.find(({ visitId }) => (
+        visitId !== initialVisit.visitId && visitId !== secondVisit.visitId
+      ));
+      // The reload adds one visit; the second tab's visit must survive as well.
+      return !oldVisitStillThere && secondVisitStillThere && reloadVisit
+        && suspendedVisits.length === 0
+        && originalVisits.length === initialVisits.length + 1
+        ? { original: originalVisits, reloadVisit, suspended: suspendedVisits }
+        : undefined;
+    });
+    expect(history.original).toHaveLength(initialVisits.length + 1);
+    expect(history.reloadVisit).toBeDefined();
+    // The placeholder is deleted right after suspension, so this asserts the final state;
+    // the deleteUrl call itself is covered by tgs.unsuspendedTabState.
+    expect(history.suspended).toHaveLength(0);
   });
 });
 

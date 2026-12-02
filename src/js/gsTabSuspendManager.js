@@ -479,7 +479,9 @@ export const gsTabSuspendManager = (function() {
     }
 
     gsUtils.log(tab.id, 'Suspending tab');
-    await tgs.setTabStatePropForTabId(tab.id, tgs.STATE_INITIALISE_SUSPENDED_TAB, true);
+    // One state write for the initialise flag and the visit this tab is leaving, so a
+    // second tab visiting the same url later cannot be mistaken for it at unsuspend.
+    await tgs.captureOriginalUrlVisitForSuspension(tab);
     if (!isStillCurrent()) {
       gsUtils.log(tab.id, 'Suspension cancelled just before tabsUpdate. Ignoring.');
       return false;

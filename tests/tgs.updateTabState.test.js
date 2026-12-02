@@ -28,11 +28,15 @@ beforeEach(() => {
   vi.spyOn(gsStorage, 'getStorageJSON').mockResolvedValue(undefined);
   vi.spyOn(gsStorage, 'getTabState').mockResolvedValue({ kept: true });
   vi.spyOn(gsStorage, 'saveTabState').mockResolvedValue();
+  chrome.history.getVisits = vi.fn((query, callback) => callback([{ visitTime: 1234567890 }]));
+  chrome.history.deleteRange = vi.fn((range, callback) => callback());
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
   delete chrome.tabs.update;
+  delete chrome.history.getVisits;
+  delete chrome.history.deleteRange;
 });
 
 describe('tgs.updateTabState', () => {
@@ -103,6 +107,123 @@ describe('tgs.unsuspendTab tab state', () => {
       historyUrlToRemove: SUSPENDED_URL,
       setAutodiscardable: SUSPENDED_URL,
     });
+    expect(chrome.history.getVisits).toHaveBeenCalledWith(
+      { url: 'https://example.com/page' },
+      expect.any(Function),
+    );
+    expect(chrome.history.deleteRange).toHaveBeenCalledWith(
+      { startTime: 1234567889, endTime: 1234567891 },
+      expect.any(Function),
+    );
+    expect(chrome.tabs.update).toHaveBeenCalledWith(7, {
+      url: 'https://example.com/page',
+      autoDiscardable: false,
+    });
+  });
+
+  it('uses the visit time recorded at suspension and keeps the fallback lookup unused', async () => {
+    gsStorage.getTabState.mockResolvedValue({
+      kept: true,
+      originalUrlVisitTime: 1234567890,
+    });
+    chrome.tabs.update = vi.fn(async () => ({}));
+
+    await tgs.unsuspendTab({
+      id: 7,
+      windowId: 1,
+      url: SUSPENDED_URL,
+      autoDiscardable: true,
+    });
+
+    expect(chrome.history.getVisits).not.toHaveBeenCalled();
+    expect(chrome.history.deleteRange).toHaveBeenCalledWith(
+      { startTime: 1234567889, endTime: 1234567891 },
+      expect.any(Function),
+    );
+  });
+
+  it('still navigates when the history lookup throws', async () => {
+    chrome.history.getVisits = vi.fn(() => {
+      throw new Error('history unavailable');
+    });
+    chrome.tabs.update = vi.fn(async () => ({}));
+
+    await expect(tgs.unsuspendTab({
+      id: 7,
+      windowId: 1,
+      url: SUSPENDED_URL,
+      autoDiscardable: true,
+    })).resolves.toBeUndefined();
+
+    expect(chrome.tabs.update).toHaveBeenCalledWith(7, {
+      url: 'https://example.com/page',
+      autoDiscardable: false,
+    });
+  });
+
+  it('continues when the history lookup callback never arrives', async () => {
+    vi.useFakeTimers();
+    try {
+      chrome.history.getVisits = vi.fn(() => {});
+      chrome.tabs.update = vi.fn(async () => ({}));
+
+      const unsuspending = tgs.unsuspendTab({
+        id: 7,
+        windowId: 1,
+        url: SUSPENDED_URL,
+        autoDiscardable: true,
+      });
+      await vi.advanceTimersByTimeAsync(1000);
+
+      await expect(unsuspending).resolves.toBeUndefined();
+      expect(chrome.tabs.update).toHaveBeenCalledWith(7, {
+        url: 'https://example.com/page',
+        autoDiscardable: false,
+      });
+    }
+    finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('continues when the history cleanup callback never arrives', async () => {
+    vi.useFakeTimers();
+    try {
+      chrome.history.deleteRange = vi.fn(() => {});
+      chrome.tabs.update = vi.fn(async () => ({}));
+
+      const unsuspending = tgs.unsuspendTab({
+        id: 7,
+        windowId: 1,
+        url: SUSPENDED_URL,
+        autoDiscardable: true,
+      });
+      await vi.advanceTimersByTimeAsync(1000);
+
+      await expect(unsuspending).resolves.toBeUndefined();
+      expect(chrome.tabs.update).toHaveBeenCalledWith(7, {
+        url: 'https://example.com/page',
+        autoDiscardable: false,
+      });
+    }
+    finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('still navigates when the history cleanup throws', async () => {
+    chrome.history.deleteRange = vi.fn(() => {
+      throw new Error('history unavailable');
+    });
+    chrome.tabs.update = vi.fn(async () => ({}));
+
+    await expect(tgs.unsuspendTab({
+      id: 7,
+      windowId: 1,
+      url: SUSPENDED_URL,
+      autoDiscardable: true,
+    })).resolves.toBeUndefined();
+
     expect(chrome.tabs.update).toHaveBeenCalledWith(7, {
       url: 'https://example.com/page',
       autoDiscardable: false,

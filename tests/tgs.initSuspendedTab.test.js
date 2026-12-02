@@ -56,6 +56,21 @@ describe('suspended page initialisation (#523)', () => {
     expect(queue).not.toHaveBeenCalled();
   });
 
+  it('keeps the suspension visit time until unsuspend', async () => {
+    await gsStorage.saveTabState(tab.id, {
+      originalUrlVisitTime: 1234567890,
+      initialiseSuspendedTab: true,
+    });
+
+    await tgs.handleSuspendedTabStateChanged(tab, { status: 'complete' });
+
+    // initialiseSuspendedTab clears the rest of the suspension state; the visit time
+    // must survive because only unsuspend knows which history entry to remove.
+    await expect(gsStorage.getTabState(tab.id)).resolves.toEqual({
+      originalUrlVisitTime: 1234567890,
+    });
+  });
+
   it('does not retry an initTab send that timed out', async () => {
     // The page may still be running the first initTab: a retry would start a duplicate.
     vi.useFakeTimers();

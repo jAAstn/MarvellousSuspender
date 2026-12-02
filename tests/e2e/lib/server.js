@@ -2,7 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 
 const FIXTURES = new URL('../fixtures/', import.meta.url);
-const PAGES = new Set(['page.html', 'other.html']);
+const PAGES = new Set(['page.html', 'other.html', 'tall.html']);
 
 // Serves the fixture pages on 127.0.0.1, on a port the system picks.
 export async function startFixtureServer() {
@@ -12,7 +12,7 @@ export async function startFixtureServer() {
       response.writeHead(404, { 'content-type': 'text/plain' }).end('not found');
       return;
     }
-    readFile(new URL(name, FIXTURES)).then(
+    return readFile(new URL(name, FIXTURES)).then(
       (body) => response.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(body),
       () => response.writeHead(500, { 'content-type': 'text/plain' }).end('unreadable fixture'),
     );

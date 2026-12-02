@@ -148,7 +148,7 @@ function holdTabRefetch() {
 
 function holdStateWrite() {
   const held = deferred();
-  vi.spyOn(tgs, 'setTabStatePropForTabId').mockReturnValue(held.promise);
+  vi.spyOn(tgs, 'captureOriginalUrlVisitForSuspension').mockReturnValue(held.promise);
   return {
     release: () => held.resolve(),
     notReached: () => chrome.tabs.update,
