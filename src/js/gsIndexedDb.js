@@ -1,5 +1,5 @@
 import { openDB }    from './idb.js';
-import { gsSession } from './gsSession.js';
+import { getSessionId } from './gsSessionId.js';
 import { gsUtils }   from './gsUtils.js';
 
 'use strict';
@@ -552,7 +552,7 @@ export const gsIndexedDb = {
       gsUtils.error('gsIndexedDb', e);
     }
     if (results && results.length > 0) {
-      const currentSessionId = await gsSession.getSessionId();
+      const currentSessionId = await getSessionId();
       return results.find(o => o.sessionId !== currentSessionId);
     }
     return null;

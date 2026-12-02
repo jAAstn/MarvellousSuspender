@@ -1,7 +1,9 @@
 // @ts-check
 import  { gsChrome }              from './gsChrome.js';
+import  { gsFileAccess }          from './gsFileAccess.js';
 import  { gsIndexedDb }           from './gsIndexedDb.js';
 import  { gsMascot }              from './gsMascot.js';
+import  { getSessionId as getSharedSessionId } from './gsSessionId.js';
 import  { gsStorage }             from './gsStorage.js';
 import  { gsTabCheckManager }     from './gsTabCheckManager.js';
 import  { gsTabDiscardManager }   from './gsTabDiscardManager.js';
@@ -15,36 +17,6 @@ export const gsSession = (function() {
 
   const updateUrl   = chrome.runtime.getURL('update.html');
   const updatedUrl  = chrome.runtime.getURL('updated.html');
-
-  let fileUrlsAccessAllowed  = false;
-  let fileHostPermissionGranted = false;
-  const FILE_HOST_ORIGIN = 'file:///*';
-
-  // fileUrlsAccessAllowed/fileHostPermissionGranted are per-context module state: each
-  // extension page (popup, debug.html, options.html, ...) that imports this module gets
-  // its own separate instance, and only background.js's instance ever runs
-  // initAsPromised(). tgs.js's calculateTabStatus() is also called directly - not just
-  // via message to the background - from popup.js and debug.js, so their own instances
-  // need this resolved too (#514 Codex review). Kicked off once at module load, in every
-  // context, rather than only inside initAsPromised(); callers that gate on file:// tabs
-  // await fileUrlsStateReadyPromise first so they never read the pre-resolution default.
-  const fileUrlsStateReadyPromise = initFileUrlsState();
-
-  async function refreshFileUrlsAccessAllowed() {
-    await new Promise((resolve) => {
-      chrome.extension.isAllowedFileSchemeAccess((isAllowedAccess) => {
-        fileUrlsAccessAllowed = isAllowedAccess;
-        resolve(null);
-      });
-    });
-  }
-
-  async function initFileUrlsState() {
-    await refreshFileUrlsAccessAllowed();
-    await refreshFileHostPermissionGranted();
-    chrome.permissions.onAdded.addListener(refreshFileHostPermissionGranted);
-    chrome.permissions.onRemoved.addListener(refreshFileHostPermissionGranted);
-  }
 
   // Favicon-repair backstop (#474). The startup favicon pass (runStartupChecks ->
   // performTabChecks) can be skipped or cut short on Chromium forks whose onStartup is
@@ -75,9 +47,9 @@ export const gsSession = (function() {
   let _faviconRepairLastFinishedAt = 0; // Date.now() of the last completed cycle, for the gap above
 
   async function initAsPromised() {
-    // fileUrlsAccessAllowed/fileHostPermissionGranted are already being resolved by the
-    // module-load initFileUrlsState() above; just wait for it here too.
-    await fileUrlsStateReadyPromise;
+    // The file-access flags are resolved by gsFileAccess at module load; just wait for
+    // that initial pass here too.
+    await gsFileAccess.ready;
 
     //remove any update screens
     await Promise.all([
@@ -123,21 +95,10 @@ export const gsSession = (function() {
     }
   }
 
-  // The id lives in chrome.storage.session and cannot change while this context lives
-  // (a browser restart gives a new context). history.html calls this once per rendered
-  // session, so without the memo opening a long history costs one storage read per row.
-  let _memoSessionId = null;
-
+  // The memo lives in gsSessionId.js, because gsIndexedDb needs the same id without
+  // importing this module (I5: that import pulled tgs.js into every suspended tab).
   async function getSessionId() {
-    if (_memoSessionId) return _memoSessionId;
-    let gsSessionId = await gsStorage.getStorageJSON('session', 'gsSessionId');
-    if (!gsSessionId) {
-      gsSessionId = Date.now() + '';
-      await gsStorage.saveStorage('session', 'gsSessionId', gsSessionId);
-      gsUtils.log('gsSession', 'gsSessionId', gsSessionId);
-    }
-    _memoSessionId = gsSessionId;
-    return gsSessionId;
+    return getSharedSessionId();
   }
 
   async function buildCurrentSession() {
@@ -179,51 +140,19 @@ export const gsSession = (function() {
   }
 
   function isFileUrlsAccessAllowed() {
-    return fileUrlsAccessAllowed;
+    return gsFileAccess.isFileUrlsAccessAllowed();
   }
 
-  async function refreshFileHostPermissionGranted() {
-    fileHostPermissionGranted = await chrome.permissions.contains({ origins: [FILE_HOST_ORIGIN] });
-  }
-
-  // Whether file:// tabs are actually suspendable right now: both the browser-level
-  // "Allow access to file URLs" toggle and the file:///* host permission grant are
-  // required (#514 - having only the toggle on is not enough).
   function isFileUrlsUsable() {
-    return fileUrlsAccessAllowed && fileHostPermissionGranted;
+    return gsFileAccess.isFileUrlsUsable();
   }
 
-  // Await this before a call that gates on isFileUrlsUsable/isFileUrlsAccessAllowed: it
-  // both makes sure this context's own copy of the two flags above has resolved at least
-  // once (e.g. tgs.calculateTabStatus() called directly from popup.js/debug.js, whose own
-  // gsSession instance never runs initAsPromised()), and re-checks the toggle live every
-  // call, not only the first. Unlike fileHostPermissionGranted, which chrome.permissions'
-  // onAdded/onRemoved keep fresh, there is no change event for the "Allow access to file
-  // URLs" toggle - a long-lived context (the background service worker, or this same
-  // permissions.html tab left open across a trip to chrome://extensions) would otherwise
-  // keep reading a stale snapshot from module load for its entire lifetime (Codex review,
-  // #514). The check itself is a cheap local call, so re-running it on every await here
-  // costs nothing worth caching against.
   function ensureFileUrlsStateReady() {
-    // Refresh both flags here, rather than leaving fileHostPermissionGranted to the
-    // separate chrome.permissions.onAdded/onRemoved listeners registered by
-    // initFileUrlsState(): those fire independently for the same event with no
-    // guaranteed ordering against a caller's own onAdded listener (e.g. background.js's,
-    // arming auto-suspend timers for already-open file:// tabs), which could otherwise
-    // read fileHostPermissionGranted before that separate listener's own
-    // chrome.permissions.contains() call has resolved (Codex review, #514).
-    return fileUrlsStateReadyPromise.then(() => Promise.all([
-      refreshFileUrlsAccessAllowed(),
-      refreshFileHostPermissionGranted(),
-    ]));
+    return gsFileAccess.ensureFileUrlsStateReady();
   }
 
   async function getUpdateType() {
     return gsStorage.getStorageJSON('session', 'gsUpdateType');
-  }
-
-  async function setSynchedSettingsOnInit(gsSyncedSettingsOnInit) {
-    gsStorage.saveStorage('session', 'gsSyncedSettingsOnInit', gsSyncedSettingsOnInit);
   }
 
   async function runStartupChecks() {
@@ -1051,7 +980,6 @@ export const gsSession = (function() {
     isFileUrlsAccessAllowed,
     isFileUrlsUsable,
     ensureFileUrlsStateReady,
-    setSynchedSettingsOnInit,
     recoverLostTabs,
     triggerDiscardOfAllTabs,
     restoreSessionWindow,

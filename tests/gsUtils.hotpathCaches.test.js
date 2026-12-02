@@ -100,3 +100,20 @@ describe('gsUtils.isTabInAppWindow', () => {
     expect(windowsGet).toHaveBeenCalledTimes(2);
   });
 });
+
+// tgs registers itself and its managers here when it loads. The service worker cannot use
+// import(), so the focused-tab check must read the registered instance.
+describe('gsUtils tab-manager registry', () => {
+  it('uses the registered tgs for the focused-tab check', async () => {
+    const isCurrentFocusedTab = vi.fn().mockResolvedValue(true);
+    gsUtils.registerTabManagers({
+      tgs: { isCurrentFocusedTab },
+      getSuspendManager: () => null,
+      getDiscardManager: () => null,
+    });
+    const tab = { id: 7, windowId: 1, active: false };
+
+    await expect(gsUtils.isProtectedActiveTab(tab, { ignoreActiveTabs: false })).resolves.toBe(true);
+    expect(isCurrentFocusedTab).toHaveBeenCalledWith(tab);
+  });
+});

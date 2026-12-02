@@ -1,15 +1,47 @@
 // @ts-check
 import  { gsChrome }              from './gsChrome.js';
 import  { gsFavicon }             from './gsFavicon.js';
+import  { buildFaviconHashParam, FAVICON_HASH_KEY, isPassthroughFavicon } from './gsFaviconHash.js';
+import  { gsFileAccess }          from './gsFileAccess.js';
 import  { gsIndexedDb }           from './gsIndexedDb.js';
 import  { gsMascot }              from './gsMascot.js';
 import  { gsMessages }            from './gsMessages.js';
-import  { gsSession }             from './gsSession.js';
 import  { gsStorage }             from './gsStorage.js';
-import  { gsTabDiscardManager }   from './gsTabDiscardManager.js';
-import  { gsTabSuspendManager }   from './gsTabSuspendManager.js';
-import  { tgs }                   from './tgs.js';
-import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
+
+// I5: tgs.js, gsTabSuspendManager.js, gsTabDiscardManager.js and gsSession.js were
+// static imports here. Every suspended tab loads gsUtils, so those four dragged the
+// entire suspend-manager graph (tgs 117 KB, the tab queues, gsSession, gsPrecapture)
+// into every suspended document. tgs registers itself and its managers here when it is
+// loaded (the service worker and extension pages already load it); the fallback import
+// below is only for page contexts that did not. Never call import() in the service
+// worker: Chrome disallows it on ServiceWorkerGlobalScope.
+const _tabModules = { tgs: null, getSuspendManager: null, getDiscardManager: null };
+const _isServiceWorker = typeof WorkerGlobalScope !== 'undefined' && self instanceof WorkerGlobalScope;
+
+// tgs and gsTabSuspendManager import each other. Registering the manager bindings directly
+// would read one of them before its module body has run (TDZ) when gsTabSuspendManager is
+// the module that pulls tgs in; thunks keep the reads lazy.
+function registerTabManagers({ tgs, getSuspendManager, getDiscardManager }) {
+  _tabModules.tgs = tgs;
+  _tabModules.getSuspendManager = getSuspendManager;
+  _tabModules.getDiscardManager = getDiscardManager;
+}
+
+async function loadTgs() {
+  if (_tabModules.tgs) return _tabModules.tgs;
+  if (_isServiceWorker) return null;
+  const module = await import('./tgs.js');
+  _tabModules.tgs = module.tgs;
+  return _tabModules.tgs;
+}
+
+async function loadTabDiscardManager() {
+  const registered = _tabModules.getDiscardManager?.();
+  if (registered) return registered;
+  if (_isServiceWorker) return null;
+  const module = await import('./gsTabDiscardManager.js');
+  return module.gsTabDiscardManager;
+}
 
 'use strict';
 
@@ -299,6 +331,7 @@ const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
 
 export const gsUtils = {
   INTERNAL_MESSAGE_ACTIONS,
+  registerTabManagers,
   STATUS_NORMAL         : 'normal',
   STATUS_LOADING        : 'loading',
   STATUS_SPECIAL        : 'special',
@@ -633,7 +666,7 @@ export const gsUtils = {
   //tests if the page is a file:// page AND the extension can't actually suspend it
   //yet (toggle off, host permission not granted, or both - see gsSession.isFileUrlsUsable)
   isBlockedFileTab(tab) {
-    if (gsUtils.isFileTab(tab) && !gsSession.isFileUrlsUsable()) {
+    if (gsUtils.isFileTab(tab) && !gsFileAccess.isFileUrlsUsable()) {
       return true;
     }
     return false;
@@ -673,9 +706,22 @@ export const gsUtils = {
     const ignoreActiveTabs = focusSnapshot?.ignoreActiveTabs !== undefined
       ? focusSnapshot.ignoreActiveTabs
       : await gsStorage.getOption(gsStorage.IGNORE_ACTIVE_TABS);
-    const isFocused = focusSnapshot?.focusedTabIdByWindow !== undefined
-      ? gsUtils.isTabFocusedInWindow(tab, focusSnapshot.focusedWindowId, focusSnapshot.focusedTabIdByWindow)
-      : await tgs.isCurrentFocusedTab(tab);
+    let isFocused;
+    if (focusSnapshot?.focusedTabIdByWindow !== undefined) {
+      isFocused = gsUtils.isTabFocusedInWindow(tab, focusSnapshot.focusedWindowId, focusSnapshot.focusedTabIdByWindow);
+    }
+    else {
+      const tgs = await loadTgs();
+      if (tgs) {
+        isFocused = await tgs.isCurrentFocusedTab(tab);
+      }
+      else {
+        // The service worker loads tgs before any tab can reach this path. Treat the tab as
+        // focused if that contract ever breaks: protecting a tab is safer than suspending it.
+        gsUtils.error('gsUtils', 'isProtectedActiveTab', 'tab managers unavailable; treating tab as focused');
+        isFocused = true;
+      }
+    }
     return ( isFocused || (ignoreActiveTabs && tab.active) );
   },
 
@@ -898,7 +944,11 @@ export const gsUtils = {
     if (!group) {
       return none;
     }
-    const groupKey = gsUtils.resolveTabGroupKey(group, await tgs.getLastTabGroupKey(tab.groupId));
+    const tgs = await loadTgs();
+    if (!tgs) {
+      gsUtils.warning('gsUtils', 'getTabGroupExemption', 'tab managers unavailable; using the live group key only');
+    }
+    const groupKey = gsUtils.resolveTabGroupKey(group, tgs ? await tgs.getLastTabGroupKey(tab.groupId) : null);
     return {
       liveKey : gsUtils.getTabGroupKey(group),
       groupKey,
@@ -1281,12 +1331,26 @@ export const gsUtils = {
     }
   },
 
-  // [FORK] optional 4th arg favIconUrl: data:-favicons are carried in the hash (see gsCustomSuspend.js)
+  // [FORK] optional 4th arg favIconUrl: data:-favicons are carried in the hash (see gsFaviconHash.js)
   generateSuspendedUrl: (url, title, scrollPos, favIconUrl) => {
     const encodedTitle = gsUtils.encodeString(title);
-    const faviconArg = gsCustomSuspend.buildFaviconHashParam(favIconUrl); // [FORK] must precede uri=
+    const faviconArg = buildFaviconHashParam(favIconUrl); // [FORK] must precede uri=
     const args = `#ttl=${encodedTitle}&pos=${scrollPos || '0'}${faviconArg}&uri=${url}`;
     return chrome.runtime.getURL(`suspended.html${  args}`);
+  },
+
+  // [FORK] Reads the data:-favicon carried in a suspended URL's hash.
+  /**
+   * @param   {string} suspendedUrl
+   * @returns {string | undefined}
+   */
+  getFaviconFromSuspendedUrl: (suspendedUrl) => {
+    const raw = gsUtils.getHashVariable(FAVICON_HASH_KEY, suspendedUrl);
+    if (!raw) {
+      return undefined;
+    }
+    const decoded = gsUtils.decodeString(raw);
+    return isPassthroughFavicon(decoded) ? decoded : undefined;
   },
 
   /**
@@ -1400,6 +1464,13 @@ export const gsUtils = {
   async resuspendSuspendedTab(tab) {
     gsUtils.log(tab.id, 'Resuspending unresponsive suspended tab.');
     if (await gsChrome.contextGetByTabId(tab.id)) {
+      const tgs = await loadTgs();
+      if (!tgs) {
+        // Reloading without the flag would let the tab unsuspend itself immediately, so
+        // report the resuspend as failed instead of faking a successful one.
+        gsUtils.error('gsUtils', 'resuspendSuspendedTab', 'tab managers unavailable; not reloading');
+        return false;
+      }
       await tgs.setTabStatePropForTabId(tab.id, tgs.STATE_DISABLE_UNSUSPEND_ON_RELOAD, true);
     }
     const reloadOk = await gsChrome.tabsReload(tab.id);
@@ -1534,11 +1605,23 @@ export const gsUtils = {
     const updateIgnoreForms = changedSettingKeys.includes(gsStorage.IGNORE_FORMS);
     const updateSuspendInPlaceOfDiscard = changedSettingKeys.includes(gsStorage.SUSPEND_IN_PLACE_OF_DISCARD);
 
+    const managersPromise = Promise.all([loadTgs(), loadTabDiscardManager()]).catch((error) => {
+      gsUtils.warning('gsUtils', 'performPostSaveUpdates', 'failed to load the tab managers', error);
+      return [null, null];
+    });
     if (updateMascot) {
-      tgs.refreshDefaultIcon();
-      tgs.setIconStatusForActiveTab();
+      managersPromise.then(([tgs]) => {
+        if (!tgs) return;
+        tgs.refreshDefaultIcon();
+        tgs.setIconStatusForActiveTab();
+      });
     }
     chrome.tabs.query({}, async (tabs) => {
+      const [tgs, gsTabDiscardManager] = await managersPromise;
+      if (!tgs || !gsTabDiscardManager) {
+        gsUtils.warning('gsUtils', 'performPostSaveUpdates', 'tab managers unavailable; skipping tab updates');
+        return;
+      }
       let settingsPromise = null;
       for (const tab of tabs) {
         if (gsUtils.isSpecialTab(tab)) {
@@ -1706,7 +1789,23 @@ export const gsUtils = {
       gsUtils.contains(changedSettingKeys, gsStorage.SCREEN_CAPTURE) ||
       gsUtils.contains(changedSettingKeys, gsStorage.SCREEN_CAPTURE_FORCE)
     ) {
-      gsTabSuspendManager.initAsPromised(); //async. unhandled promise
+      const suspendManager = _tabModules.getSuspendManager?.();
+      if (suspendManager) {
+        suspendManager.initAsPromised();
+      }
+      else if (!_isServiceWorker) {
+        import('./gsTabSuspendManager.js')
+          .then(({ gsTabSuspendManager }) => {
+            gsTabSuspendManager.initAsPromised();
+            return null;
+          })
+          .catch((error) => {
+            gsUtils.warning('gsUtils', 'performPostSaveUpdates', 'failed to load the suspend manager', error);
+          });
+      }
+      else {
+        gsUtils.warning('gsUtils', 'performPostSaveUpdates', 'suspend manager unavailable; queue parameters not updated');
+      }
     }
   },
 

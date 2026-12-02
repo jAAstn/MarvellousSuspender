@@ -324,50 +324,8 @@ export const gsCustomSuspend = (() => {
   }
 
   // ── 2. Favicon-Durchreichung ──────────────────────────────────────────────
-
-  const FAVICON_HASH_KEY   = 'favicon';
-  // Obergrenze, damit die Suspended-URL nicht unbegrenzt wächst (Session-
-  // Speicher, Backups, chrome.tabs.update). http(s)-Favicons werden ohnehin
-  // von gsFavicon über den Chrome-Cache neu aufgelöst — nur data:-URLs gehen
-  // sonst verloren.
-  const FAVICON_MAX_LENGTH = 16384;
-
-  /**
-   * @param   {string | undefined} favIconUrl
-   * @returns {boolean}
-   */
-  function isPassthroughFavicon(favIconUrl) {
-    return typeof favIconUrl === 'string'
-      && favIconUrl.startsWith('data:')
-      && favIconUrl.length < FAVICON_MAX_LENGTH;
-  }
-
-  /**
-   * Liefert den Hash-Parameter (inkl. führendem `&`) oder '' — muss VOR `uri=`
-   * eingefügt werden, da gsUtils.getHashVariable alles nach `uri=` als URI liest.
-   *
-   * @param   {string | undefined} favIconUrl
-   * @returns {string}
-   */
-  function buildFaviconHashParam(favIconUrl) {
-    if (!isPassthroughFavicon(favIconUrl)) {
-      return '';
-    }
-    return `&${FAVICON_HASH_KEY}=${encodeURIComponent(/** @type {string} */ (favIconUrl))}`;
-  }
-
-  /**
-   * @param   {string} suspendedUrl
-   * @returns {string | undefined}  decodierte data:-URL oder undefined
-   */
-  function getFaviconFromSuspendedUrl(suspendedUrl) {
-    const raw = gsUtils.getHashVariable(FAVICON_HASH_KEY, suspendedUrl);
-    if (!raw) {
-      return undefined;
-    }
-    const decoded = gsUtils.decodeString(raw);
-    return isPassthroughFavicon(decoded) ? decoded : undefined;
-  }
+  // The pure hash helpers live in gsFaviconHash.js so gsUtils can use them without
+  // importing this module (I5).
 
   // ── 3. History-Cleanup für Suspended-Platzhalter ──────────────────────────
 
@@ -456,9 +414,6 @@ export const gsCustomSuspend = (() => {
     isAutoSuspendPaused,
     pauseAutoSuspend,
     resumeAutoSuspend,
-    // 2
-    buildFaviconHashParam,
-    getFaviconFromSuspendedUrl,
     // 3
     removeTabHistoryForSuspendedTab,
     // 4

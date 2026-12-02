@@ -22,6 +22,6 @@ describe('suspended page beforeunload focus check', () => {
     const handler = source.slice(handlerStart, handlerStart + 900);
     expect(handler).not.toContain('isCurrentFocusedTab');
     // Exactly the one state write the handler exists for, no extra storage hops.
-    expect(handler.match(/await tgs\.setTabStatePropForTabId\(/g) ?? []).toHaveLength(1);
+    expect(handler.match(/await setTabStatePropForTabId\(/g) ?? []).toHaveLength(1);
   });
 });

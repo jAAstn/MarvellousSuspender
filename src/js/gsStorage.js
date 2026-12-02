@@ -1,5 +1,4 @@
 import  { createAsyncLock }       from './gsAsyncLock.js';
-import  { gsSession }             from './gsSession.js';
 import  { gsUtils }               from './gsUtils.js';
 
 'use strict';
@@ -179,7 +178,10 @@ export const gsStorage = {
       var defaultKeys = Object.keys(defaultSettings);
       chrome.storage.sync.get(defaultKeys, async (syncedSettings) => {
         gsUtils.log('gsStorage', 'syncedSettings on init: ', syncedSettings);
-        await gsSession.setSynchedSettingsOnInit(syncedSettings);
+        // I5: this used to call gsSession.setSynchedSettingsOnInit(), which made every
+        // suspended tab load gsSession.js (and through it tgs.js) just to write one
+        // session key. The write is all it did; keep it here instead.
+        await gsStorage.saveStorage('session', 'gsSyncedSettingsOnInit', syncedSettings);
 
         chrome.storage.local.get(['gsSettings'], async (result) => {
 

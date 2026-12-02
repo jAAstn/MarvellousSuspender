@@ -3,8 +3,15 @@ import  { gsIndexedDb }           from './gsIndexedDb.js';
 import  { gsMascot }              from './gsMascot.js';
 import  { gsStorage }             from './gsStorage.js';
 import  { gsUtils }               from './gsUtils.js';
-import  { tgs }                   from './tgs.js';
-import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
+import  {
+  unsuspendTab,
+  getTabStatePropForTabId,
+  setTabStatePropForTabId,
+  getSuspensionToggleHotkey,
+  STATE_UNLOADED_URL,
+  STATE_SUSPEND_REASON,
+  STATE_SCROLL_POS,
+} from './gsTabState.js';
 
 (() => {
 
@@ -33,7 +40,7 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
       }
       else if (e.which === 1) {
         await showUnsuspendAnimation();
-        await tgs.unsuspendTab(tab);
+        await unsuspendTab(tab);
       }
     };
   }
@@ -250,7 +257,7 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
     // if the tab is closed, the reload will never occur
     addEventListener('beforeunload', async (event) => {
       if (_reloadUnsuspendBackground || _tabIsVisible) {
-        await tgs.setTabStatePropForTabId(tab.id, tgs.STATE_UNLOADED_URL, tab.url);
+        await setTabStatePropForTabId(tab.id, STATE_UNLOADED_URL, tab.url);
         gsUtils.log(tab.id, 'BeforeUnload triggered, marked as reload', tab.url);
       }
       else {
@@ -275,7 +282,7 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
 
   // [FORK] see gsCustomSuspend.js (Favicon-Durchreichung)
   async function getPassthroughFaviconMeta(suspendedUrl) {
-    const favicon = gsCustomSuspend.getFaviconFromSuspendedUrl(suspendedUrl);
+    const favicon = gsUtils.getFaviconFromSuspendedUrl(suspendedUrl);
     if (!favicon) {
       return null;
     }
@@ -341,7 +348,7 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
     // Set imagePreview
     const previewMode = options[gsStorage.SCREEN_CAPTURE];
     const previewUriPromise = getPreviewUri(suspendedUrl, previewMode);
-    const suspendReasonIntPromise = tgs.getTabStatePropForTabId(tab.id, tgs.STATE_SUSPEND_REASON);
+    const suspendReasonIntPromise = getTabStatePropForTabId(tab.id, STATE_SUSPEND_REASON);
 
     const previewUri = await previewUriPromise;
     await toggleImagePreviewVisibility( tab, previewMode, previewUri, );
@@ -371,11 +378,11 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
     // Set scrollPosition (must come after showing page contents)
     const scrollPosition = gsUtils.getSuspendedScrollPosition(suspendedUrl);
     setScrollPosition(scrollPosition, previewMode);
-    await tgs.setTabStatePropForTabId(tab.id, tgs.STATE_SCROLL_POS, scrollPosition);
+    await setTabStatePropForTabId(tab.id, STATE_SCROLL_POS, scrollPosition);
     // const whitelisted = gsUtils.checkWhiteList(originalUrl);
 
     // Set command (cosmetic hotkey label only, fetched after the page is already visible/interactive)
-    setCommand(await tgs.getSuspensionToggleHotkey());
+    setCommand(await getSuspensionToggleHotkey());
   }
 
 
@@ -466,7 +473,7 @@ import  { gsCustomSuspend }       from './gsCustomSuspend.js'; // [FORK]
       }
       case 'updateCommand' : {
         // { action: 'updateCommand', tabId: context.tabId }
-        setCommand(await tgs.getSuspensionToggleHotkey());
+        setCommand(await getSuspensionToggleHotkey());
         sendResponse();
         break;
       }
